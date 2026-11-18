@@ -136,7 +136,12 @@ function VelocitySection({ r, team, items }: SectionProps) {
         />
         <span className={modalStyles.footnote}>
           Faint bars are each sprint's planned velocity (capacity-adjusted); the bold bars + line are points completed.
-          Only fully-elapsed sprints are counted.
+          Only fully-elapsed sprints are counted.{' '}
+          {v.recordedSprints === v.perSprint.length
+            ? 'Every sprint is counted as recorded at its close.'
+            : v.recordedSprints === 0
+              ? 'No sprint was observed while it ran, so completed points are read from today — work finished after a sprint ended still counts toward it.'
+              : `${v.recordedSprints} of ${v.perSprint.length} sprints are counted as recorded at their close; the rest are read from today, which can credit them with work finished later.`}
         </span>
       </div>
 
