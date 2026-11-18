@@ -6,22 +6,47 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { SnapshotPayload } from '../lib/releaseSnapshot';
 import { SNAPSHOT_PARAM, decodeSnapshot } from '../lib/releaseSnapshot';
+import type { PortfolioPayload } from '../lib/portfolioSnapshot';
+import { PORTFOLIO_PARAM, decodePortfolio } from '../lib/portfolioSnapshot';
 import { supportsUrlCodec } from '../lib/urlCodec';
 import { ThemeStore, THEMES, useTheme } from '../store/theme';
 import { TEXT_SCALES, TextScaleStore, useTextScale } from '../store/textScale';
 import { SegmentedToggle } from '../components/SegmentedToggle';
 import { fmtLong } from '../lib/dates';
 import { Icon } from '../components/Icon';
-import { forgetSummary, listSummaries, rememberSummary } from './library';
+import { forgetPortfolio, forgetSummary, listPortfolios, listSummaries, rememberPortfolio, rememberSummary } from './library';
 import { SummaryView } from './SummaryView';
+import { PortfolioSummaryView } from './PortfolioSummaryView';
 import styles from './summary.module.css';
 
-/** Parse an `#s=<payload>` fragment into a snapshot, or null. Tolerates a leading
- *  `#` and other hash params in any order. */
-function snapshotFromHash(hash: string): Promise<SnapshotPayload | null> {
+/** What a link (or a pasted value) opens: a release summary or a portfolio. */
+type Opened = { kind: 'release'; payload: SnapshotPayload } | { kind: 'portfolio'; payload: PortfolioPayload };
+/** Which remembered item is on screen. */
+type OpenRef = { kind: 'release' | 'portfolio'; id: string };
+
+const hasLinkParam = (hash: string) => hash.includes(`${SNAPSHOT_PARAM}=`) || hash.includes(`${PORTFOLIO_PARAM}=`);
+
+/** Parse an `#s=` (release) or `#p=` (portfolio) fragment, or null. Tolerates a
+ *  leading `#` and other hash params in any order. */
+async function openedFromHash(hash: string): Promise<Opened | null> {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
-  const encoded = params.get(SNAPSHOT_PARAM);
-  return encoded ? decodeSnapshot(encoded) : Promise.resolve(null);
+  const s = params.get(SNAPSHOT_PARAM);
+  if (s) {
+    const payload = await decodeSnapshot(s);
+    return payload ? { kind: 'release', payload } : null;
+  }
+  const p = params.get(PORTFOLIO_PARAM);
+  if (p) {
+    const payload = await decodePortfolio(p);
+    return payload ? { kind: 'portfolio', payload } : null;
+  }
+  return null;
+}
+
+/** Remember an opened link and say where it lives. */
+function remember(o: Opened): OpenRef {
+  if (o.kind === 'release') return { kind: 'release', id: rememberSummary(o.payload).summaryId };
+  return { kind: 'portfolio', id: rememberPortfolio(o.payload).portfolioId };
 }
 
 /** Cycle to the next theme (light ↔ dark is the common case; the full palette is
@@ -65,8 +90,8 @@ function bumpLibrary() {
   libVersion++;
   libListeners.forEach((l) => l());
 }
-function useLibrary(): SnapshotPayload[] {
-  // Re-render on every library mutation; listSummaries() then reads the fresh state.
+function useLibrary(): { summaries: SnapshotPayload[]; portfolios: PortfolioPayload[] } {
+  // Re-render on every library mutation; the lists then read the fresh state.
   useSyncExternalStore(
     (cb) => {
       libListeners.add(cb);
@@ -75,32 +100,37 @@ function useLibrary(): SnapshotPayload[] {
     () => libVersion,
     () => libVersion,
   );
-  return listSummaries();
+  return { summaries: listSummaries(), portfolios: listPortfolios() };
 }
 
-/** Pull the encoded snapshot value out of a pasted string — a full summary URL
- *  (`…#s=<value>`), a bare fragment, or the raw encoded value on its own. */
-function extractEncoded(input: string): string {
+/** Read a pasted string — a full link (`…#s=` or `…#p=`), a bare fragment, or the
+ *  raw encoded value on its own, which is tried as a release summary and then as a
+ *  portfolio (the two payload shapes can't be mistaken for each other). */
+async function openedFromPaste(input: string): Promise<Opened | null> {
   const t = input.trim();
-  const m = t.match(/[#?&]s=([^&\s]+)/);
-  return m ? m[1] : t;
+  const m = t.match(/[#?&]([sp])=([^&\s]+)/);
+  if (m) return openedFromHash(`#${m[1]}=${m[2]}`);
+  const release = await decodeSnapshot(t);
+  if (release) return { kind: 'release', payload: release };
+  const portfolio = await decodePortfolio(t);
+  return portfolio ? { kind: 'portfolio', payload: portfolio } : null;
 }
 
 /** Paste a summary link (or just its encoded value) to load it without navigating —
  *  the escape hatch when a link is too long for the browser's address bar. */
-function PasteLoader({ onLoad }: { onLoad: (p: SnapshotPayload) => void }) {
+function PasteLoader({ onLoad }: { onLoad: (o: Opened) => void }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState(false);
 
   const submit = async () => {
-    const payload = await decodeSnapshot(extractEncoded(value));
-    if (!payload) {
+    const opened = await openedFromPaste(value);
+    if (!opened) {
       setError(true);
       return;
     }
     setValue('');
     setError(false);
-    onLoad(payload);
+    onLoad(opened);
   };
 
   return (
@@ -129,22 +159,59 @@ function PasteLoader({ onLoad }: { onLoad: (p: SnapshotPayload) => void }) {
   );
 }
 
-function LibraryIndex({ onOpen }: { onOpen: (id: string) => void }) {
-  const summaries = useLibrary();
-  const handleLoad = (p: SnapshotPayload) => {
-    rememberSummary(p);
+function LibraryIndex({ onOpen }: { onOpen: (ref: OpenRef) => void }) {
+  const { summaries, portfolios } = useLibrary();
+  const handleLoad = (o: Opened) => {
+    const ref = remember(o);
     bumpLibrary();
-    onOpen(p.summaryId);
+    onOpen(ref);
   };
 
   return (
     <>
-      {summaries.length === 0 ? (
+      {portfolios.length > 0 && (
+        <>
+          <div className={styles.header}>
+            <h1 className="t-title">Portfolios</h1>
+            <div className={styles.headerMeta}>Remembered on this device · newest first</div>
+          </div>
+          <div className={styles.libList}>
+            {portfolios.map((p) => {
+              const n = p.teams.reduce((a, t) => a + t.releases.length, 0);
+              return (
+                <div key={p.portfolioId} className={`card ${styles.libRow}`} onClick={() => onOpen({ kind: 'portfolio', id: p.portfolioId })}>
+                  <div className={styles.libMain}>
+                    <span className={styles.libName}>Portfolio · {p.title}</span>
+                    <span className={styles.libSub}>
+                      {n} release{n === 1 ? '' : 's'} · generated {fmtLong(p.generatedAtISO.slice(0, 10))}
+                    </span>
+                  </div>
+                  <div className={styles.libRight}>
+                    <button
+                      type="button"
+                      className={styles.forget}
+                      title="Forget this portfolio"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        forgetPortfolio(p.portfolioId);
+                        bumpLibrary();
+                      }}
+                    >
+                      {Icon.trash}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {summaries.length === 0 && portfolios.length === 0 ? (
         <div className={styles.empty}>
           <span className={styles.emptyTitle}>No summaries yet</span>
           <span>Open a summary link to view it here. Summaries you open are remembered on this device.</span>
         </div>
-      ) : (
+      ) : summaries.length === 0 ? null : (
         <>
           <div className={styles.header}>
             <h1 className="t-title">Release summaries</h1>
@@ -152,7 +219,7 @@ function LibraryIndex({ onOpen }: { onOpen: (id: string) => void }) {
           </div>
           <div className={styles.libList}>
             {summaries.map((s) => (
-              <div key={s.summaryId} className={`card ${styles.libRow}`} onClick={() => onOpen(s.summaryId)}>
+              <div key={s.summaryId} className={`card ${styles.libRow}`} onClick={() => onOpen({ kind: 'release', id: s.summaryId })}>
                 <div className={styles.libMain}>
                   <span className={styles.libName}>{s.name}</span>
                   <span className={styles.libSub}>
@@ -188,7 +255,7 @@ function LibraryIndex({ onOpen }: { onOpen: (id: string) => void }) {
 export function SummaryApp() {
   // The snapshot in the URL, if any. Consumed once on mount: we remember it, then
   // strip the hash so a reload lands on the library rather than re-importing.
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openRef, setOpenRef] = useState<OpenRef | null>(null);
   const [invalidLink, setInvalidLink] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
 
@@ -200,7 +267,7 @@ export function SummaryApp() {
   // Whether a decode is still in flight. Seeded synchronously from the URL so the
   // first paint of an incoming link renders nothing rather than flashing the empty
   // library — decoding is async, so the payload isn't known during that first paint.
-  const [pending, setPending] = useState(() => linkHash.includes(`${SNAPSHOT_PARAM}=`));
+  const [pending, setPending] = useState(() => hasLinkParam(linkHash));
 
   useEffect(() => {
     if (!pending) return;
@@ -211,12 +278,12 @@ export function SummaryApp() {
     }
     let cancelled = false;
     void (async () => {
-      const payload = await snapshotFromHash(linkHash);
+      const opened = await openedFromHash(linkHash);
       if (cancelled) return;
-      if (payload) {
-        rememberSummary(payload);
+      if (opened) {
+        const ref = remember(opened);
         bumpLibrary();
-        setOpenId(payload.summaryId);
+        setOpenRef(ref);
         // Drop the (large) payload from the address bar; the summary now lives in the
         // local library and is addressed by id.
         history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -230,11 +297,15 @@ export function SummaryApp() {
     };
   }, [pending, linkHash]);
 
-  const summaries = useLibrary();
-  const open = useCallback((id: string) => setOpenId(id), []);
-  const back = useCallback(() => setOpenId(null), []);
+  const { summaries, portfolios } = useLibrary();
+  const open = useCallback((ref: OpenRef) => setOpenRef(ref), []);
+  const back = useCallback(() => setOpenRef(null), []);
 
-  const current = openId ? summaries.find((s) => s.summaryId === openId) ?? null : null;
+  const current =
+    openRef?.kind === 'release' ? summaries.find((s) => s.summaryId === openRef.id) ?? null : null;
+  const currentPortfolio =
+    openRef?.kind === 'portfolio' ? portfolios.find((p) => p.portfolioId === openRef.id) ?? null : null;
+  const hasSummary = (id: string) => summaries.some((s) => s.summaryId === id);
 
   return (
     <div className={`wf ${styles.page}`}>
@@ -246,7 +317,7 @@ export function SummaryApp() {
         </div>
       </div>
 
-      {unsupported && !current && (
+      {unsupported && !current && !currentPortfolio && (
         <div className={styles.empty}>
           <span className={styles.emptyTitle}>This browser is too old to open summary links</span>
           <span>
@@ -256,7 +327,7 @@ export function SummaryApp() {
         </div>
       )}
 
-      {invalidLink && !current && (
+      {invalidLink && !current && !currentPortfolio && (
         <div className={styles.empty}>
           <span className={styles.emptyTitle}>That summary link is invalid or expired</span>
           <span>The link may be truncated. Ask for a fresh one, or browse remembered summaries below.</span>
@@ -265,7 +336,18 @@ export function SummaryApp() {
 
       {/* Nothing renders while an incoming link decodes: showing the library first
           would flash "No summaries yet" at exactly the person who arrived with one. */}
-      {pending ? null : current ? <SummaryView snapshot={current} onBack={back} /> : <LibraryIndex onOpen={open} />}
+      {pending ? null : current ? (
+        <SummaryView snapshot={current} onBack={back} />
+      ) : currentPortfolio ? (
+        <PortfolioSummaryView
+          portfolio={currentPortfolio}
+          onBack={back}
+          hasSummary={hasSummary}
+          onOpenSummary={(id) => open({ kind: 'release', id })}
+        />
+      ) : (
+        <LibraryIndex onOpen={open} />
+      )}
     </div>
   );
 }

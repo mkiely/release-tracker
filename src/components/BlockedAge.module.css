@@ -1,0 +1,24 @@
+/* The blocked-age chip: a quiet tag beside the status, louder once the spell is long. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: var(--rt-fs-micro);
+  font-weight: var(--rt-fw-semibold);
+  color: var(--rt-t3);
+  background: var(--rt-fill);
+  white-space: nowrap;
+}
+/* A status control and its age chip, side by side. */
+.withAge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.long {
+  color: var(--rt-st-bl-text);
+  background: var(--rt-st-bl-soft);
+}

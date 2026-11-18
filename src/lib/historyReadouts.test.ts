@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readingCaveats, recordedBurn, reviewReadout, scopeChangeReadout } from './historyReadouts';
+import { blockedAgeSentence, readingCaveats, recordedBurn, reviewReadout, scopeChangeReadout } from './historyReadouts';
 import { buildSprintReading } from './sprintReadings';
 import { sprintReview, type ScopeChange, type SprintInjection } from './sprintHistory';
 import { freezeSprintX } from './derive';
@@ -166,5 +166,12 @@ describe('recordedBurn', () => {
 
   it('is empty when nothing was recorded, so the chart skips the line', () => {
     expect(recordedBurn(base(), 'ws1', AFTER)).toEqual([]);
+  });
+});
+
+describe('blockedAgeSentence', () => {
+  it('reads as a lower bound, with the day it counts from', () => {
+    expect(blockedAgeSentence('2026-11-09', 9)).toBe('First seen blocked Nov 9 — at least 9 days.');
+    expect(blockedAgeSentence('2026-11-17', 1)).toBe('First seen blocked Nov 17 — at least 1 day.');
   });
 });

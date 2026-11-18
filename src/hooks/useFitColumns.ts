@@ -88,6 +88,7 @@ export function useFitColumns(
 /** Stable dependency key for the item tables' fit specs, for memoization. */
 export function itemColumnsDep(items: WorkItem[]): string {
   return items
-    .map((i) => `${i.key}${i.statusNative?.label ?? i.status}${i.dirtyFields.length ? 'd' : ''}`)
+    // `b`: a blocked-age chip widens the status column, so its appearance refits it.
+    .map((i) => `${i.key}${i.statusNative?.label ?? i.status}${i.dirtyFields.length ? 'd' : ''}${i.blockedSinceISO ? 'b' : ''}`)
     .join(' ');
 }

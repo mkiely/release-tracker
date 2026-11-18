@@ -4,6 +4,8 @@
 import { useState } from 'react';
 import { LOCAL_ITEM_TYPES, STATUSES, type AttrValue, type Status } from '../types';
 import { fmtDateTime } from '../lib/dates';
+import { blockedAge } from '../lib/derive';
+import { blockedAgeSentence } from '../lib/historyReadouts';
 import { getActions, selItem, selRelease, selTeam, useStore } from '../store/store';
 import { attributeFields, conceptWriteable, fieldLabel, itemTypeFor, recomputeDirty, writeableAttributeFields, writeableLocalFields, type CanonicalView, type EditConcept } from '../lib/connectorFields';
 import { displayValue, FieldControl } from '../components/fields/registry';
@@ -46,6 +48,8 @@ export function WorkItemDetailModal({ itemId, onClose }: { itemId: string; onClo
   }
 
   const synced = !!it.externalId;
+  // As stored, not as edited: the age describes the item's recorded state.
+  const age = blockedAge(it);
   const connectorRelease = !!r.connector;
   // Lock state derives from the connector's itemTypes catalog: a synced field is
   // editable only where its type marks it writeable. Unknown/local items fall back —
@@ -379,6 +383,7 @@ export function WorkItemDetailModal({ itemId, onClose }: { itemId: string; onClo
                   ))}
                 </PSelect>
               )}
+              {age && <span className={modalStyles.fieldHint}>{blockedAgeSentence(age.sinceISO, age.days)}</span>}
             </PField>
             {!connectorRelease && (
               <PField label="Type">

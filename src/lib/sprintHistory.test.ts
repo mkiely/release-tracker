@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHRONIC_SLIPS, carryOver, closingStale, historicContention, openingLate, scopeChange, scopeSeries, sprintInjection, sprintReview } from './sprintHistory';
+import { CHRONIC_SLIPS, blockedSinceFromReadings, carryOver, closingStale, historicContention, openingLate, scopeChange, scopeSeries, sprintInjection, sprintReview } from './sprintHistory';
 import { buildSprintReading } from './sprintReadings';
 import { assessRelease } from './streamAssessment';
 import { seed } from './seed';
@@ -353,5 +353,34 @@ describe('the seeded story, read back', () => {
       const elapsed = r.sprints.filter((x) => x.startISO <= today).length;
       expect(h.recordedSprints).toBe(elapsed);
     }
+  });
+});
+
+describe('blockedSinceFromReadings', () => {
+  const x = (status: WorkItem['status'], sprintId = 'sp1') => anItem({ id: 'x', status, sprintId });
+
+  it('dates the start of the current unbroken blocked spell', () => {
+    let r = observe(base(), 'sp1', { items: [x('In Progress')] }, { items: [x('Blocked')] });
+    r = observe(r, 'sp2', { items: [x('Blocked', 'sp2')] }, { items: [x('Blocked', 'sp2')] });
+    expect(blockedSinceFromReadings(r, 'x')).toBe('2026-04-26'); // sp1's close
+  });
+
+  it('starts a new count after the item was unblocked in between', () => {
+    let r = observe(base(), 'sp1', { items: [x('Blocked')] }, { items: [x('In Progress')] });
+    r = observe(r, 'sp2', { items: [x('Blocked', 'sp2')] }, { items: [x('Blocked', 'sp2')] });
+    expect(blockedSinceFromReadings(r, 'x')).toBe('2026-04-27');
+  });
+
+  it('skips readings that never held the item rather than calling them a recovery', () => {
+    let r = observe(base(), 'sp1', { items: [x('Blocked')] }, { items: [x('Blocked')] });
+    r = observe(r, 'sp2', { items: [] }, { items: [] });
+    r = observe(r, 'sp3', { items: [x('Blocked', 'sp3')] }, { items: [x('Blocked', 'sp3')] });
+    expect(blockedSinceFromReadings(r, 'x')).toBe('2026-04-13');
+  });
+
+  it('is null when the latest reading does not show it Blocked — only the live stamp can date it', () => {
+    const r = observe(base(), 'sp1', { items: [x('Blocked')] }, { items: [x('In Progress')] });
+    expect(blockedSinceFromReadings(r, 'x')).toBeNull();
+    expect(blockedSinceFromReadings(base(), 'x')).toBeNull();
   });
 });

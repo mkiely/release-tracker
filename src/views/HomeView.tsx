@@ -99,6 +99,7 @@ export function HomeView({
   onDeleteRelease,
   onNavigateToRelease,
   onNavigateToTeams,
+  onNavigateToPortfolio,
   onNewTeam,
 }: HomeViewProps) {
   return (
@@ -113,6 +114,9 @@ export function HomeView({
                 Load demo data
               </PButton>
             )}
+            <PButton variant="subtle" sm icon={Icon.release} onClick={onNavigateToPortfolio}>
+              Portfolio
+            </PButton>
             <PButton variant="subtle" sm icon={Icon.team} onClick={onNavigateToTeams}>
               Teams
             </PButton>

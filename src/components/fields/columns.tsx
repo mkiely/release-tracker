@@ -19,6 +19,8 @@ import { isAttributeField } from '../../lib/connectorFields';
 import { fmtDateValue } from '../../lib/dates';
 import { Avatar } from '../Avatar';
 import { StatusPill } from '../Badges';
+import { WithBlockedAge } from '../BlockedAge';
+import { blockedAge } from '../../lib/derive';
 import { DirtyDot } from '../DirtyDot';
 import { StreamChip } from '../StreamChip';
 import { typeVars } from '../typeColor';
@@ -69,6 +71,10 @@ export interface ItemColumn {
 const KEY_PADDING = 24; //  mono cell: 14 left + 10 right
 const KEY_DIRTY = 11; //    dirty marker: gap (5) + dot (6)
 const STATUS_CHROME = 44; // cell pad (18) + pill pad (13) + dot (5) + gap (5) + buffer (3)
+// Room for the blocked-age chip beside the pill — gap (6) + chip pad (12) + its widest
+// text ("today" / "123d" at the micro size, ~30) — added only when a row shows one,
+// as KEY_DIRTY is for the dirty dot.
+const BLOCKED_CHIP = 48;
 
 // ── Built-in columns ───────────────────────────────────────────────────────
 // The app's own columns. Five render custom cells (an identifier with its dirty
@@ -144,13 +150,17 @@ export const STATUS_COLUMN: ItemColumn = {
   label: 'Status',
   width: { base: 200, var: 'status', min: 96 },
   sort: { kind: 'order', order: { 'Not Started': 0, 'In Progress': 1, 'Under Review': 2, Blocked: 3, Complete: 4 }, valueOf: (i) => i.status },
-  cell: (i) => <StatusPill status={i.status} sm label={i.statusNative?.label} />,
+  cell: (i) => (
+    <WithBlockedAge item={i}>
+      <StatusPill status={i.status} sm label={i.statusNative?.label} />
+    </WithBlockedAge>
+  ),
   fit: (items) => ({
     values: [...new Set(items.map((i) => i.statusNative?.label ?? i.status)), 'Status'],
     fontWeight: 'var(--rt-fw-semibold)',
-    chrome: STATUS_CHROME,
+    chrome: STATUS_CHROME + (items.some((i) => blockedAge(i) !== null) ? BLOCKED_CHIP : 0),
     min: 96,
-    max: 200,
+    max: 200 + BLOCKED_CHIP,
   }),
 };
 

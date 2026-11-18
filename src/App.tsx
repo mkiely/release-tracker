@@ -13,6 +13,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './app-context';
 import { Home } from './routes/Home';
 import { Teams } from './routes/Teams';
+import { Portfolio } from './routes/Portfolio';
 import { Release } from './routes/Release';
 import { Sprint } from './routes/Sprint';
 import { WorkStream } from './routes/WorkStream';
@@ -26,6 +27,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/teams" element={<Teams />} />
+          <Route path="/portfolio" element={<Portfolio />} />
           <Route path="/releases/:id" element={<Release />} />
           <Route path="/releases/:id/sprints/:sprintId" element={<Sprint />} />
           <Route path="/releases/:id/streams/:wsId" element={<WorkStream />} />

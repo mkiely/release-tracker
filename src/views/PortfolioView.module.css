@@ -1,0 +1,12 @@
+/* Portfolio screen frame; the table itself is components/PortfolioTable. */
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.empty { padding: 18px 16px; color: var(--rt-t3); font-size: var(--rt-fs-sm); }
+.caption { font-size: var(--rt-fs-xs); margin: 0; }
+.controls { display: inline-flex; align-items: center; gap: 8px; }

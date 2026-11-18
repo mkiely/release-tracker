@@ -701,6 +701,22 @@ export function SummaryView({ snapshot, onBack }: { snapshot: SnapshotPayload; o
         </p>
       )}
 
+      {/* v11: how long work has been stuck, as observed — a tally, never a list. */}
+      {snapshot.blocked && (
+        <p className={styles.unpointedNote}>
+          <strong>{snapshot.blocked.items}</strong> item{snapshot.blocked.items === 1 ? ' is' : 's are'} blocked
+          {snapshot.blocked.long > 0 && (
+            <>
+              , <strong>{snapshot.blocked.long}</strong> of them for a week or more
+            </>
+          )}
+          {snapshot.blocked.longestDays !== null && snapshot.blocked.longestDays > 0 && (
+            <> (longest seen blocked: at least {snapshot.blocked.longestDays} days)</>
+          )}
+          .
+        </p>
+      )}
+
       <SummaryKey />
       <SectionNav watch={snapshot} />
 

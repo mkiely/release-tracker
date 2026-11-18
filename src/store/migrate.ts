@@ -21,6 +21,7 @@ import {
 import { dOf, todayISO, uid } from '../lib/dates';
 import { sprintVel } from '../lib/derive';
 import { buildSprintReading, isUnderway, sameReading } from '../lib/sprintReadings';
+import { blockedSinceFromReadings } from '../lib/sprintHistory';
 
 /**
  * Read a field an older schema version carried but the current type no longer
@@ -476,6 +477,23 @@ export function migrate(persisted: PersistedState): AppState | null {
     };
   }
 
+  // v32 → v33: work items gain `blockedSinceISO`. Backfilled only from what was
+  // observed: an item Blocked now gets the earliest reading in its current blocked
+  // spell, from the sprint readings, and anything else null. No clock is read here —
+  // an item blocked since the last reading is dated by the live stamp on load, as
+  // "first seen today", which is the honest lower bound.
+  if (s.version === 32) {
+    const releaseOf = new Map(s.releases.map((r) => [r.id, r]));
+    s = {
+      ...s,
+      version: 33,
+      items: s.items.map((i) => {
+        const r = releaseOf.get(i.releaseId);
+        return { ...i, blockedSinceISO: i.status === 'Blocked' && r ? blockedSinceFromReadings(r, i.id) : null };
+      }),
+    };
+  }
+
   return s.version === SCHEMA_VERSION ? s : null;
 }
 
@@ -555,8 +573,33 @@ export function stampSprintReadings(state: AppState, today: string = todayISO())
   return changed ? { ...state, releases } : state;
 }
 
-/** Every sprint stamp, in one pass: the planned-velocity baseline, then today's
- *  readings. The load path and the store's write path both run this, so any change
- *  to the data — a load, a sync, an edit — is observed the moment it happens. */
+/**
+ * Date each item's current spell of being Blocked, as observed (WorkItem
+ * .blockedSinceISO): stamp `today` the first time an item is seen Blocked, clear it
+ * the moment it isn't. An existing date is never moved — it is the earliest
+ * sighting, and a later observation of the same spell can only be later. Returns the
+ * same reference when nothing changed, like the sprint stamps.
+ */
+export function stampBlockedSince(state: AppState, today: string = todayISO()): AppState {
+  let changed = false;
+  const items = state.items.map((i) => {
+    const blocked = i.status === 'Blocked';
+    if (blocked && !i.blockedSinceISO) {
+      changed = true;
+      return { ...i, blockedSinceISO: today };
+    }
+    if (!blocked && i.blockedSinceISO) {
+      changed = true;
+      return { ...i, blockedSinceISO: null };
+    }
+    return i;
+  });
+  return changed ? { ...state, items } : state;
+}
+
+/** Every observation, in one pass: the planned-velocity baseline, today's sprint
+ *  readings, and the blocked-since dates. The load path and the store's write path
+ *  both run this, so any change to the data — a load, a sync, an edit — is observed
+ *  the moment it happens. */
 export const stampSprints = (state: AppState, today: string = todayISO()): AppState =>
-  stampSprintReadings(stampStartedSprints(state, today), today);
+  stampBlockedSince(stampSprintReadings(stampStartedSprints(state, today), today), today);

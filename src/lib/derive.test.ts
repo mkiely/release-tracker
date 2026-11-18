@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { activeSprint, capPct, CODE_FREEZE_CHIP_ID, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
+import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
 import { addDays, buildSprints, todayISO, workdaysInRange } from './dates';
+import { buildSprintReading } from './sprintReadings';
 import { aRelease, aSprint, aStream, aTeamOf, anEvent, anItem } from '../test/factories';
 import type { Release, Sprint, Team, WorkItem, WorkStream } from '../types';
 
@@ -1100,5 +1101,53 @@ describe('velocitySuggestion', () => {
       aSprint({ id: 'a', name: 'S1', startISO: addDays(today, -5), endISO: addDays(today, 9) }),
     ] };
     expect(velocitySuggestion(r, team(1, 40), [], 3, today)).toBeNull();
+  });
+});
+
+describe('deliveredPts — recorded closes', () => {
+  const team = aTeamOf(3, 30);
+  // sp1 ended 26 Apr; after it ended, an item left in it was finished.
+  const AFTER = '2026-06-01';
+  const r = aRelease();
+  const sp1 = r.sprints[0];
+  const done = anItem({ id: 'a', sprintId: 'sp1', points: 5, status: 'Complete' });
+  const lateFinish = anItem({ id: 'b', sprintId: 'sp1', points: 8, status: 'Complete' });
+  const withClosing = (closeItems: WorkItem[]): Release => ({
+    ...r,
+    sprints: r.sprints.map((sp) =>
+      sp.id === 'sp1' ? { ...sp, closing: buildSprintReading(r, team, sp, closeItems, sp.endISO) } : sp,
+    ),
+  });
+
+  it('reads an observed sprint from its closing, not from today', () => {
+    // At close, b was still In Progress; it was finished later and never moved.
+    const recorded = withClosing([done, { ...lateFinish, status: 'In Progress' }]);
+    expect(deliveredPts(recorded.sprints[0], [done, lateFinish])).toEqual({ pts: 5, recorded: true });
+  });
+
+  it('falls back to today for a sprint nobody observed', () => {
+    expect(deliveredPts(sp1, [done, lateFinish])).toEqual({ pts: 13, recorded: false });
+  });
+
+  it('feeds attainment and the suggestion the same number', () => {
+    const recorded = withClosing([done, { ...lateFinish, status: 'In Progress' }]);
+    const v = velocityAttainment(recorded, team, [done, lateFinish], AFTER);
+    expect(v.perSprint[0]).toMatchObject({ actual: 5, recorded: true });
+    expect(v.recordedSprints).toBe(1);
+    expect(v.perSprint[1]).toMatchObject({ recorded: false });
+    // Suggestion's mean over the same two sprints: (5 + 0) / 2, rounded.
+    expect(velocitySuggestion(recorded, team, [done, lateFinish], 3, AFTER)!.recentAvg).toBe(3);
+  });
+});
+
+describe('blockedAge', () => {
+  it('counts calendar days from the first sighting, as a lower bound', () => {
+    expect(blockedAge({ status: 'Blocked', blockedSinceISO: '2026-04-13' }, '2026-04-20')).toEqual({ sinceISO: '2026-04-13', days: 7, long: true });
+    expect(blockedAge({ status: 'Blocked', blockedSinceISO: '2026-04-15' }, '2026-04-20')!.long).toBe(false);
+  });
+
+  it('is null for an item not Blocked, or Blocked but not yet seen', () => {
+    expect(blockedAge({ status: 'In Progress', blockedSinceISO: '2026-04-13' }, '2026-04-20')).toBeNull();
+    expect(blockedAge({ status: 'Blocked', blockedSinceISO: null }, '2026-04-20')).toBeNull();
   });
 });

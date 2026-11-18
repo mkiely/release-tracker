@@ -5,7 +5,7 @@
 // maths testable, and it's why `today` is a parameter throughout.
 
 import { STATUSES, type PlanningState, type Release, type Sprint, type StatusSeg, type Team, type WorkItem, type WorkStream } from '../types';
-import { between, todayISO, workdaysInRange } from './dates';
+import { between, dOf, todayISO, workdaysInRange } from './dates';
 
 /** Full capacity in person-days: contributing members × the sprint's actual business days. */
 export const fullCap = (team: Team | undefined, sprint: Sprint): number =>
@@ -153,6 +153,25 @@ export const UNPOINTED_WARN_SHARE = 0.25;
  *  items are excluded — a finished ticket needs no estimate to plan around. */
 export const isUnpointed = (i: Pick<WorkItem, 'points' | 'status'>): boolean =>
   i.status !== 'Complete' && !(i.points != null && i.points > 0);
+
+/** Days blocked at which an item reads as long-blocked — about a working week. */
+export const BLOCKED_LONG_DAYS = 7;
+
+export interface BlockedAge {
+  /** The first day it was seen Blocked in this spell (WorkItem.blockedSinceISO). */
+  sinceISO: string;
+  /** Calendar days from then to `today`. A lower bound, like the date it counts from. */
+  days: number;
+  long: boolean;
+}
+
+/** How long a Blocked item has been blocked, as observed; null when it isn't Blocked
+ *  or hasn't been seen blocked yet. */
+export function blockedAge(item: Pick<WorkItem, 'status' | 'blockedSinceISO'>, today: string = todayISO()): BlockedAge | null {
+  if (item.status !== 'Blocked' || !item.blockedSinceISO) return null;
+  const days = Math.max(0, Math.round((dOf(today).getTime() - dOf(item.blockedSinceISO).getTime()) / 86_400_000));
+  return { sinceISO: item.blockedSinceISO, days, long: days >= BLOCKED_LONG_DAYS };
+}
 
 /** True when enough of the open work is unpointed that the stream's verdicts
  *  shouldn't be trusted at face value. */
@@ -769,12 +788,34 @@ export function reservationBalance(streams: ReservationInput[]): ReservationBala
 export const elapsedSprints = (release: Release, today: string = todayISO()): Sprint[] =>
   release.sprints.filter((s) => s.endISO < today);
 
+/**
+ * Points an elapsed sprint delivered — the one definition both attainment and the
+ * velocity suggestion read (they used to carry a copy each).
+ *
+ * From the sprint's closing reading when it has one: the points Complete in it as
+ * last seen while the sprint ran (Sprint.closing). Otherwise from today's state —
+ * Complete items assigned to the sprint now — which over-credits a sprint with work
+ * finished after it ended wherever unfinished items stay put rather than roll
+ * forward (every local release). `recorded` says which reading was used.
+ */
+export function deliveredPts(sprint: Sprint, items: WorkItem[]): { pts: number; recorded: boolean } {
+  if (sprint.closing) {
+    return {
+      pts: sprint.closing.items.reduce((a, i) => (i.status === 'Complete' ? a + (i.points ?? 0) : a), 0),
+      recorded: true,
+    };
+  }
+  return { pts: sumPoints(items.filter((i) => i.sprintId === sprint.id && i.status === 'Complete')), recorded: false };
+}
+
 export interface SprintVelocity {
   sprint: Sprint;
   /** Capacity-adjusted planned velocity for the sprint. */
   planned: number;
-  /** Points completed in the sprint (status === 'Complete'). */
+  /** Points completed in the sprint — see {@link deliveredPts}. */
   actual: number;
+  /** `actual` came from the sprint's closing reading rather than today's state. */
+  recorded: boolean;
 }
 
 export interface VelocityAttainment {
@@ -788,6 +829,8 @@ export interface VelocityAttainment {
    *  there's no planned total to measure against (team velocity unset — the default
    *  for connector releases); 'on-track' within tolerance of plan, else 'under'. */
   verdict: 'on-track' | 'under' | 'none' | 'no-baseline';
+  /** Elapsed sprints whose `actual` is recorded rather than read from today. */
+  recordedSprints: number;
 }
 
 /** Points delivered vs. planned across the release's elapsed sprints. `items` should
@@ -798,13 +841,17 @@ export function velocityAttainment(
   items: WorkItem[],
   today: string = todayISO(),
 ): VelocityAttainment {
-  const perSprint: SprintVelocity[] = elapsedSprints(release, today).map((sprint) => ({
-    sprint,
-    // Frozen baseline when the sprint has one, else live — so lowering the team
-    // velocity can never improve a past sprint's attainment retroactively.
-    planned: plannedVel(team, sprint),
-    actual: sumPoints(items.filter((i) => i.sprintId === sprint.id && i.status === 'Complete')),
-  }));
+  const perSprint: SprintVelocity[] = elapsedSprints(release, today).map((sprint) => {
+    const delivered = deliveredPts(sprint, items);
+    return {
+      sprint,
+      // Frozen baseline when the sprint has one, else live — so lowering the team
+      // velocity can never improve a past sprint's attainment retroactively.
+      planned: plannedVel(team, sprint),
+      actual: delivered.pts,
+      recorded: delivered.recorded,
+    };
+  });
   const totalPlanned = perSprint.reduce((a, s) => a + s.planned, 0);
   const totalActual = perSprint.reduce((a, s) => a + s.actual, 0);
   const attainmentPct = perSprint.length === 0 || totalPlanned === 0 ? null : Math.round((totalActual / totalPlanned) * 100);
@@ -813,7 +860,7 @@ export function velocityAttainment(
   // against ('no-baseline'). Callers surface very different copy for each.
   const verdict: VelocityAttainment['verdict'] =
     perSprint.length === 0 ? 'none' : totalPlanned === 0 ? 'no-baseline' : attainmentPct! >= 90 ? 'on-track' : 'under';
-  return { perSprint, totalPlanned, totalActual, attainmentPct, verdict };
+  return { perSprint, totalPlanned, totalActual, attainmentPct, verdict, recordedSprints: perSprint.filter((s) => s.recorded).length };
 }
 
 export interface VelocitySuggestion {
@@ -847,9 +894,7 @@ export function velocitySuggestion(
   const elapsed = elapsedSprints(release, today);
   if (elapsed.length === 0) return null;
   const recent = elapsed.slice(-window);
-  const actuals = recent.map((sp) =>
-    sumPoints(items.filter((i) => i.sprintId === sp.id && i.status === 'Complete')),
-  );
+  const actuals = recent.map((sp) => deliveredPts(sp, items).pts);
   const recentAvg = Math.round(actuals.reduce((a, n) => a + n, 0) / recent.length);
   const currentVelocity = team ? team.velocity : 0;
   const delta = recentAvg - currentVelocity;

@@ -16,7 +16,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Release, Team, WorkItem } from '../types';
-import { reservationBalance, velocityAttainment, velocitySuggestion } from '../lib/derive';
+import { blockedAge, reservationBalance, velocityAttainment, velocitySuggestion } from '../lib/derive';
 import { getActions, selRelease, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
@@ -27,7 +27,7 @@ import { RunwayBadge } from '../components/VerdictLine';
 import { assessRelease, assessStreams } from '../lib/streamAssessment';
 import { todayISO } from '../lib/dates';
 import { carryOver, historicContention, scopeChange, sprintInjection, sprintReview } from '../lib/sprintHistory';
-import { readingCaveats, scopeChangeReadout } from '../lib/historyReadouts';
+import { blockedAgeSentence, readingCaveats, scopeChangeReadout } from '../lib/historyReadouts';
 import { statusVars, warningVars } from '../components/statusVars';
 import { Row, GoneModal } from './parts';
 import modalStyles from './modals.module.css';
@@ -136,7 +136,12 @@ function VelocitySection({ r, team, items }: SectionProps) {
         />
         <span className={modalStyles.footnote}>
           Faint bars are each sprint's planned velocity (capacity-adjusted); the bold bars + line are points completed.
-          Only fully-elapsed sprints are counted.
+          Only fully-elapsed sprints are counted.{' '}
+          {v.recordedSprints === v.perSprint.length
+            ? 'Every sprint is counted as recorded at its close.'
+            : v.recordedSprints === 0
+              ? 'No sprint was observed while it ran, so completed points are read from today — work finished after a sprint ended still counts toward it.'
+              : `${v.recordedSprints} of ${v.perSprint.length} sprints are counted as recorded at their close; the rest are read from today, which can credit them with work finished later.`}
         </span>
       </div>
 
@@ -412,6 +417,7 @@ function HistorySection({ r, items }: SectionProps) {
   const started = r.sprints.filter((sp) => sp.startISO <= today);
   const carried = carryOver(r, items, today);
   const subjectOf = new Map(items.map((i) => [i.id, i.subject]));
+  const blocked = longBlockedFirst(r, items, today);
 
   if (!scope) {
     return (
@@ -513,6 +519,24 @@ function HistorySection({ r, items }: SectionProps) {
         )}
       </div>
 
+      <div className={`card ${modalStyles.block}`}>
+        <span className={`tag ${modalStyles.blockLabel}`}>Blocked · longest first</span>
+        {blocked.length === 0 ? (
+          <span className={modalStyles.noteBare}>Nothing is blocked.</span>
+        ) : (
+          blocked.map(({ item, age }) => (
+            <button key={item.id} type="button" className={modalStyles.itemRow} onClick={() => openModal({ type: 'itemDetail', itemId: item.id })}>
+              <span className="mono t3">{item.key}</span>
+              <span className={modalStyles.itemRowSubject}>{item.subject}</span>
+              <span className={`mono ${age.long ? styles.chronic : 't3'}`} title={blockedAgeSentence(age.sinceISO, age.days)}>
+                {age.days === 0 ? 'today' : `${age.days} day${age.days === 1 ? '' : 's'}`}
+              </span>
+            </button>
+          ))
+        )}
+        <span className={modalStyles.footnote}>Days since each item was first seen blocked — at least that long.</span>
+      </div>
+
       <div className={modalStyles.note}>
         Recorded while each sprint ran: its commitment on the first day the app saw it, the rest as last seen. A sprint
         nobody opened the app during is shown as not observed — it is never reconstructed, because nothing records when an
@@ -520,6 +544,18 @@ function HistorySection({ r, items }: SectionProps) {
       </div>
     </>
   );
+}
+
+/** Blocked items with a recorded age, longest first; muted streams out, as everywhere. */
+function longBlockedFirst(r: Release, items: WorkItem[], today: string) {
+  const muted = new Set(r.workStreams.filter((ws) => ws.muted).map((ws) => ws.id));
+  return items
+    .filter((i) => i.workStreamId === null || !muted.has(i.workStreamId))
+    .flatMap((item) => {
+      const age = blockedAge(item, today);
+      return age ? [{ item, age }] : [];
+    })
+    .sort((a, b) => b.age.days - a.age.days);
 }
 
 // ── Planning runway (forward) ───────────────────────────────────────────
@@ -647,7 +683,7 @@ function sectionWarnings(r: Release, team: Team | undefined, items: WorkItem[]):
     capacity: assessment.contention.overAllocated,
     release: retro.contention.overAllocated || retro.overCommitted,
     runway: assessment.streams.some((s) => s.runway.alarm),
-    history: carryOver(r, items).some((c) => c.chronic),
+    history: carryOver(r, items).some((c) => c.chronic) || longBlockedFirst(r, items, todayISO()).some((b) => b.age.long),
   };
 }
 

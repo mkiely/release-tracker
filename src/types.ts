@@ -15,7 +15,7 @@ export type AttrValue = string | number | boolean | null;
 export const WORKDAYS = 10;
 export const SPRINT_LEN_DAYS = 14;
 export const DEFAULT_SPRINT_COUNT = 8;
-export const SCHEMA_VERSION = 32;
+export const SCHEMA_VERSION = 33;
 
 /** Sync-time snapshot of a connector's vocabulary: its item-type catalog, its
  *  status vocabulary (native workflow states mapped to canonical categories),
@@ -327,6 +327,15 @@ export interface WorkItem {
    *  items (the app has no user identity to stamp) and wherever the backend records
    *  no author. */
   createdBy: string | null;
+  /**
+   * App-owned: the first local day this item was seen Blocked, in its current spell
+   * of being blocked; null while it isn't. Like the sprint readings it is observed,
+   * never set by the connector, and survives sync (store/migrate.ts
+   * `stampBlockedSince`). Because it is observed it is a LOWER bound — the item has
+   * been blocked at least since this day; it may have been blocked unseen before.
+   * Leaving Blocked clears it, so a second spell starts a new count.
+   */
+  blockedSinceISO: string | null;
   /** Writeable fields edited locally since last sync/push, awaiting push. Empty for clean items. */
   dirtyFields: string[];
   /**

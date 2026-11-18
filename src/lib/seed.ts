@@ -8,6 +8,7 @@ import { addDays, buildSprints, dOf, todayISO, uid } from './dates';
 import { canonicalBaseline, writeableLocalFields } from './connectorFields';
 import { EDGE_TEAM_ID, buildEdgeCaseRelease } from './seedEdgeCases';
 import { seedSprintHistory, type SeedStory } from './seedHistory';
+import { blockedSinceFromReadings } from './sprintHistory';
 
 // Created / last-modified instants for seeded items. Anchored a few days before the
 // item's sprint and clamped to now, so no demo item claims to have been touched in
@@ -15,7 +16,9 @@ import { seedSprintHistory, type SeedStory } from './seedHistory';
 // whole sprint's worth at one instant.
 let stampN = 0;
 const AUTHORS = ['Rui Martinez', 'Sam Kowalski', 'Nils Andersen', 'Priya Varma', 'Dana Whitfield'];
-const stamps = (anchorISO: string): { createdISO: string; updatedISO: string; createdBy: string } => {
+// Also carries `blockedSinceISO: null` because every seeded literal spreads this:
+// it is observed, not authored — seed() fills it from the seeded readings below.
+const stamps = (anchorISO: string): { createdISO: string; updatedISO: string; createdBy: string; blockedSinceISO: null } => {
   const n = stampN++;
   const created = dOf(addDays(anchorISO, -(3 + (n % 6))));
   created.setHours(9 + (n % 8), (n * 13) % 60, 0, 0);
@@ -25,6 +28,7 @@ const stamps = (anchorISO: string): { createdISO: string; updatedISO: string; cr
     createdISO: new Date(Math.min(created.getTime(), now)).toISOString(),
     updatedISO: new Date(Math.min(updated.getTime(), now)).toISOString(),
     createdBy: AUTHORS[n % AUTHORS.length],
+    blockedSinceISO: null,
   };
 };
 
@@ -561,16 +565,24 @@ export function seed(): AppState {
     sprints: seedSprintHistory(r, teams.find((t) => t.id === r.teamId), itemsWithBaseline, today, story),
   });
 
+  // Edge cases last: the home list should open on the two demos, with the
+  // validation release sitting below them rather than competing for attention.
+  const releases = [withHistory(demo, ORION_STORY), withHistory(nexus, NEXUS_STORY), edge.release];
+  // Blocked items are dated from the seeded readings, exactly as the v33 migration
+  // dates real ones — so the demo shows blocked ages from first load. The edge
+  // release has no readings; the live stamp dates its blocked items on load.
+  const byId = new Map(releases.map((r) => [r.id, r]));
+  const dated = (it: WorkItem): WorkItem =>
+    it.status === 'Blocked' ? { ...it, blockedSinceISO: blockedSinceFromReadings(byId.get(it.releaseId)!, it.id) } : it;
+
   return {
     version: SCHEMA_VERSION,
     teams,
-    // Edge cases last: the home list should open on the two demos, with the
-    // validation release sitting below them rather than competing for attention.
-    releases: [withHistory(demo, ORION_STORY), withHistory(nexus, NEXUS_STORY), edge.release],
+    releases,
     items: [...itemsWithBaseline, ...edge.items.map((it) => ({
       ...it,
       syncedValues: it.externalId != null ? canonicalBaseline(it, seedWriteable, it.attributes) : null,
-    }))],
+    }))].map(dated),
     meta: { lastSyncISO: null },
   };
 }

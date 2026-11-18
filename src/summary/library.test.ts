@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SnapshotPayload } from '../lib/releaseSnapshot';
-import { LIBRARY_KEY, forgetSummary, getSummary, listSummaries, rememberSummary } from './library';
+import { LIBRARY_KEY, PORTFOLIO_LIBRARY_KEY, forgetPortfolio, forgetSummary, getSummary, listPortfolios, listSummaries, rememberPortfolio, rememberSummary } from './library';
+import type { PortfolioPayload } from '../lib/portfolioSnapshot';
 
 const snap = (id: string, generatedAtISO: string, name = id): SnapshotPayload =>
   ({
@@ -82,5 +83,21 @@ describe('summary library', () => {
     expect(listSummaries()).toEqual([]);
     rememberSummary(snap('rel_a', '2026-04-20T00:00:00.000Z'));
     expect(getSummary('rel_a')).not.toBeNull();
+  });
+});
+
+describe('portfolio library', () => {
+  beforeEach(() => localStorage.clear());
+  const port = (id: string, generatedAtISO: string): PortfolioPayload => ({ v: 1, portfolioId: id, generatedAtISO, title: id, teams: [] });
+
+  it('keeps portfolios apart from summaries, newest copy winning', () => {
+    rememberPortfolio(port('portfolio:all', '2026-11-01T00:00:00.000Z'));
+    rememberPortfolio(port('portfolio:all', '2026-11-18T00:00:00.000Z'));
+    rememberPortfolio(port('portfolio:all', '2026-11-05T00:00:00.000Z'));
+    expect(listPortfolios().map((p) => p.generatedAtISO)).toEqual(['2026-11-18T00:00:00.000Z']);
+    expect(listSummaries()).toEqual([]);
+    expect(localStorage.getItem(PORTFOLIO_LIBRARY_KEY)).not.toBeNull();
+    forgetPortfolio('portfolio:all');
+    expect(listPortfolios()).toEqual([]);
   });
 });

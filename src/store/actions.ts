@@ -411,6 +411,7 @@ export function createActions(ctx: ActionContext): Actions {
         attributes: {},
         createdISO: nowISO(),
         createdBy: null,
+        blockedSinceISO: null,
         updatedISO: nowISO(),
       };
       commit((d) => { d.items = [...d.items, it]; });
@@ -515,6 +516,7 @@ export function createActions(ctx: ActionContext): Actions {
         // push reconciles the created item.
         createdISO: nowISO(),
         createdBy: null,
+        blockedSinceISO: null,
         updatedISO: nowISO(),
         pendingCreate: true,
       };

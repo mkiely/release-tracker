@@ -2,6 +2,7 @@ import type { Status, WorkItem } from '../types';
 import { STATUSES } from '../types';
 import { getActions, selRelease, selTeam, useStore } from '../store/store';
 import { Drag, useDrag } from './Dnd';
+import { WithBlockedAge } from './BlockedAge';
 import { DirtyDot } from './DirtyDot';
 import { Icon } from './Icon';
 import { statusVars } from './statusVars';
@@ -112,7 +113,9 @@ export function WorkItemCard({
         {it.subject}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-        <StatusSelect value={it.status} label={it.statusNative?.label} disabled={statusReadOnly} onChange={(v) => getActions().updateItem(it.id, { status: v })} />
+        <WithBlockedAge item={it}>
+          <StatusSelect value={it.status} label={it.statusNative?.label} disabled={statusReadOnly} onChange={(v) => getActions().updateItem(it.id, { status: v })} />
+        </WithBlockedAge>
         {assignedMember ? (
           <MemberAvatar name={assignedMember.name} size={32} />
         ) : (
