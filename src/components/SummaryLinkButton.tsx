@@ -4,6 +4,8 @@
 
 import type { Release } from '../types';
 import { buildSnapshotUrl } from '../lib/releaseSnapshot';
+import { buildPortfolio, buildPortfolioUrl } from '../lib/portfolioSnapshot';
+import type { PortfolioTeam } from '../lib/portfolio';
 import { copyTextLazy } from '../lib/copyLink';
 import { connectorLabel } from '../sync/client';
 import { selTeam, useStore } from '../store/store';
@@ -94,5 +96,41 @@ export function useSummaryLink(release: Release, visibleStreamIds?: ReadonlySet<
     }
     const scoped = visibleStreamIds ? ` · ${visibleStreamIds.size} stream${visibleStreamIds.size === 1 ? '' : 's'}` : '';
     notify(`Summary link copied — a frozen, read-only view with no work-item detail${scoped}`);
+  };
+}
+
+/**
+ * Returns a copy-portfolio-summary-link action: the digests as shown (all teams, or
+ * the one `teamId` names) frozen into one viewer link. Same clipboard discipline as
+ * useSummaryLink — the write is issued inside the click's activation — and the same
+ * rule that a failure is said out loud.
+ */
+export function usePortfolioLink(groups: PortfolioTeam[], teamId: string | null, title: string): () => void {
+  const { notify } = useApp();
+  return async () => {
+    const built = buildPortfolioUrl(buildPortfolio(groups, { teamId, title }), summaryBase());
+    const copied = await copyTextLazy(built.then((r) => (r.ok ? r.url : r.encoded)));
+    let result: Awaited<typeof built>;
+    try {
+      result = await built;
+    } catch (err) {
+      console.error('[summary] could not build the portfolio link', err);
+      notify(`Couldn’t build the portfolio link: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (!result.ok) {
+      notify(
+        copied
+          ? 'Portfolio too large for a link — encoded value copied. Open summary.html and paste it into “Load from a link”, or narrow it to one team.'
+          : 'Portfolio too large for a link, and the clipboard couldn’t be written. Narrow it to one team and try again.',
+      );
+      return;
+    }
+    if (!copied) {
+      notify('Couldn’t write to the clipboard — check the browser’s clipboard permission for this site.');
+      return;
+    }
+    const n = groups.reduce((a, g) => a + g.releases.length, 0);
+    notify(`Portfolio summary link copied — ${n} release${n === 1 ? '' : 's'}, figures only, no work-item detail`);
   };
 }

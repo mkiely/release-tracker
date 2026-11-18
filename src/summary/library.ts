@@ -1,68 +1,78 @@
-// The standalone viewer's local "remembered summaries" library.
+// The standalone viewer's local library of remembered links.
 //
-// Every snapshot the viewer opens is saved here, keyed by its durable summaryId
-// (= the source release's id). A fresher share of the same release replaces the
-// remembered copy in place (upsert-if-newer by generatedAtISO) rather than piling
-// up stale duplicates. This store is deliberately separate from the main app's
-// release store — the viewer knows nothing about connectors, teams, or work items,
-// only frozen snapshots.
+// Every snapshot the viewer opens is saved here, keyed by its durable id — a release
+// summary by `summaryId` (= the source release's id), a portfolio by `portfolioId`
+// (one per scope). A fresher share of the same thing replaces the remembered copy in
+// place (upsert-if-newer by generatedAtISO) rather than piling up stale duplicates.
+// This store is deliberately separate from the main app's release store — the viewer
+// knows nothing about connectors, teams, or work items, only frozen snapshots.
 
 import type { SnapshotPayload } from '../lib/releaseSnapshot';
+import type { PortfolioPayload } from '../lib/portfolioSnapshot';
 import { readLocal, writeLocal } from '../store/local';
 
 /** localStorage key for the remembered-summaries map. Namespaced apart from the
  *  app's own state so the two never collide even when served same-origin. */
 export const LIBRARY_KEY = 'release-tracker:summaries';
+/** The remembered-portfolios map, kept beside the summaries rather than in them so
+ *  neither kind needs a discriminator to be read back. */
+export const PORTFOLIO_LIBRARY_KEY = 'release-tracker:portfolios';
 
-/** Stored shape: summaryId → the most recent snapshot seen for that release. */
-type Library = Record<string, SnapshotPayload>;
-
-function read(): Library {
-  try {
-    const raw = readLocal(LIBRARY_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === 'object' ? (parsed as Library) : {};
-  } catch {
-    return {};
-  }
-}
-
-function write(lib: Library): void {
+/** One keyed, upsert-if-newer store over a localStorage key — the shape both kinds
+ *  of remembered link share. */
+function keyedLibrary<T extends { generatedAtISO: string }>(key: string, idOf: (t: T) => string) {
+  const read = (): Record<string, T> => {
+    try {
+      const raw = readLocal(key);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, T>) : {};
+    } catch {
+      return {};
+    }
+  };
   // On quota or unavailable storage the viewer still works for the current link,
   // it just won't remember. Nothing to recover here.
-  writeLocal(LIBRARY_KEY, JSON.stringify(lib));
+  const write = (lib: Record<string, T>) => writeLocal(key, JSON.stringify(lib));
+  return {
+    /** All remembered, newest first. */
+    list: (): T[] => Object.values(read()).sort((a, b) => (a.generatedAtISO < b.generatedAtISO ? 1 : -1)),
+    get: (id: string): T | null => read()[id] ?? null,
+    /** Keep the fresher of `item` and any existing copy; return the copy now stored. */
+    remember: (item: T): T => {
+      const lib = read();
+      const existing = lib[idOf(item)];
+      if (existing && existing.generatedAtISO >= item.generatedAtISO) return existing;
+      lib[idOf(item)] = item;
+      write(lib);
+      return item;
+    },
+    forget: (id: string): void => {
+      const lib = read();
+      if (!(id in lib)) return;
+      delete lib[id];
+      write(lib);
+    },
+  };
 }
+
+const summaries = keyedLibrary<SnapshotPayload>(LIBRARY_KEY, (s) => s.summaryId);
+const portfolios = keyedLibrary<PortfolioPayload>(PORTFOLIO_LIBRARY_KEY, (p) => p.portfolioId);
 
 /** All remembered summaries, newest snapshot first. */
-export function listSummaries(): SnapshotPayload[] {
-  return Object.values(read()).sort((a, b) => (a.generatedAtISO < b.generatedAtISO ? 1 : -1));
-}
-
+export const listSummaries = summaries.list;
 /** One remembered summary by id, or null. */
-export function getSummary(summaryId: string): SnapshotPayload | null {
-  return read()[summaryId] ?? null;
-}
-
+export const getSummary = summaries.get;
 /**
  * Remember a snapshot, keeping the fresher of it and any existing copy for the same
  * release. Returns the copy now stored (the incoming one when it won or there was
  * none; the existing one when it was already newer) so callers can render the best
  * available data even if the link they followed was stale.
  */
-export function rememberSummary(payload: SnapshotPayload): SnapshotPayload {
-  const lib = read();
-  const existing = lib[payload.summaryId];
-  if (existing && existing.generatedAtISO >= payload.generatedAtISO) return existing;
-  lib[payload.summaryId] = payload;
-  write(lib);
-  return payload;
-}
-
+export const rememberSummary = summaries.remember;
 /** Forget one remembered summary. No-op if it isn't stored. */
-export function forgetSummary(summaryId: string): void {
-  const lib = read();
-  if (!(summaryId in lib)) return;
-  delete lib[summaryId];
-  write(lib);
-}
+export const forgetSummary = summaries.forget;
+
+export const listPortfolios = portfolios.list;
+export const rememberPortfolio = portfolios.remember;
+export const forgetPortfolio = portfolios.forget;

@@ -1,0 +1,54 @@
+/* The shared portfolio table — the app's screen and the summary viewer both draw it. */
+.team { display: flex; flex-direction: column; gap: 10px; }
+.teamName { margin: 0; }
+.table { display: flex; flex-direction: column; overflow-x: auto; padding: 0; }
+.row {
+  position: relative;
+  display: grid;
+  /* Minimums sum to ~940px with gaps and padding, so the table fits the summary
+     viewer's narrower column as well as the app's screen without scrolling. */
+  grid-template-columns: minmax(180px, 2fr) 64px minmax(110px, 1.2fr) 96px 112px 64px 84px 132px;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--rt-line);
+  font-size: var(--rt-fs-sm);
+  color: var(--rt-ink);
+}
+.head {
+  border-top: none;
+  min-height: 34px;
+  font-size: var(--rt-fs-xs);
+  font-weight: var(--rt-fw-semibold);
+  color: var(--rt-t3);
+}
+.linked:hover { background: var(--rt-fill); }
+.linked:has(.rowLink:focus-visible) { outline: 2px solid var(--rt-st-ac-dot); outline-offset: -2px; border-radius: 4px; }
+.finished { opacity: 0.6; }
+.releaseCell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rowLink {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: var(--rt-fw-semibold);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rowLink::after { content: ''; position: absolute; inset: 0; }
+.rowLink:focus-visible { outline: none; }
+.rowName { font-weight: var(--rt-fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { font-size: var(--rt-fs-xs); }
+/* Attention flags sit above the stretched link so their tooltips still work. */
+.flags { display: flex; flex-wrap: wrap; gap: 4px; position: relative; }
+.flag { font-size: var(--rt-fs-micro); color: var(--rt-st-bl-text); background: var(--rt-st-bl-soft); }
+.verdicts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* One dot per stream; the colour is the stream's verdict, so it arrives at runtime. */
+.verdictDot { width: 10px; height: 10px; border-radius: 50%; background: var(--dot); position: relative; }
+.risk { color: var(--rt-st-bl-text); font-weight: var(--rt-fw-semibold); }

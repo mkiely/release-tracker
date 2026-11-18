@@ -42,6 +42,7 @@ export interface HomeViewProps {
   onDeleteRelease: (e: React.MouseEvent, release: Release) => void;
   onNavigateToRelease: (id: string) => void;
   onNavigateToTeams: () => void;
+  onNavigateToPortfolio: () => void;
   onNewTeam: () => void;
 }
 
@@ -139,6 +140,7 @@ export function useHomeView(): HomeViewProps {
     },
     onNavigateToRelease: (id) => navigate(`/releases/${id}`),
     onNavigateToTeams: () => navigate('/teams'),
+    onNavigateToPortfolio: () => navigate('/portfolio'),
     onNewTeam: () => openModal({ type: 'team' }),
   };
 }
