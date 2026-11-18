@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Release Tracker Schema",
   "description": "Machine-readable schema for Release Tracker application data model. Used for building translation adapters to other backend ticketing systems. The major version tracks SCHEMA_VERSION in src/types.ts (guarded by src/schema.test.ts); the wire contract between the app and the sync service lives separately in packages/sync-contract/openapi.yaml.",
-  "version": "32.0.0",
+  "version": "33.0.0",
   "definitions": {
     "Member": {
       "type": "object",
@@ -465,6 +465,11 @@
           "type": ["string", "null"],
           "description": "Display name of whoever created the item. Connector-owned and read-only on synced items (external wins on sync). Null on locally-created items, which have no author identity, and wherever the backend records none."
         },
+        "blockedSinceISO": {
+          "type": ["string", "null"],
+          "format": "date",
+          "description": "App-owned: the first local day the item was seen Blocked in its current spell; null while it isn't Blocked. Observed by the app (never set by the connector; survives sync), so a lower bound. Cleared when the item leaves Blocked."
+        },
         "pendingCreate": {
           "type": "boolean",
           "description": "A locally-created item on a connector release not yet created in the external system: it sits in the push queue (with externalId null) and is sent via the connector's create endpoint on the next Push, then reconciled into a synced item (externalId assigned, flag cleared). False/absent for synced items and items on local releases. Optional — absence implies false."
@@ -494,7 +499,7 @@
           "additionalProperties": false
         }
       },
-      "required": ["id", "releaseId", "workStreamId", "sprintId", "key", "subject", "description", "status", "points", "externalId", "assignedMemberId", "build", "externalUrl", "dirtyFields", "itemType", "createdISO", "updatedISO", "createdBy"],
+      "required": ["id", "releaseId", "workStreamId", "sprintId", "key", "subject", "description", "status", "points", "externalId", "assignedMemberId", "build", "externalUrl", "dirtyFields", "itemType", "createdISO", "updatedISO", "createdBy", "blockedSinceISO"],
       "additionalProperties": false
     },
     "Release": {
@@ -657,7 +662,7 @@
   "constants": {
     "SCHEMA_VERSION": {
       "type": "integer",
-      "value": 32,
+      "value": 33,
       "description": "Current schema version for localStorage persistence"
     },
     "DEFAULT_SPRINT_COUNT": {

@@ -70,4 +70,16 @@ describe('seeded sprint history', () => {
       expect(totals).toEqual([...totals].sort((a, b) => a - b));
     }
   });
+
+  it('dates seeded Blocked items from the seeded readings, like the migration does', () => {
+    // Blocked in an elapsed sprint: a closing saw it, so it is dated. Blocked in the
+    // sprint underway: its opening saw it Not Started, so no reading has seen it
+    // blocked yet and the live stamp dates it on load — the honest lower bound.
+    const endOf = new Map(s.releases.flatMap((r) => r.sprints.map((sp) => [sp.id, sp.endISO] as const)));
+    const blocked = s.items.filter((i) => i.status === 'Blocked' && i.releaseId !== EDGE_RELEASE_ID);
+    const elapsed = blocked.filter((i) => i.sprintId && endOf.get(i.sprintId)! < today);
+    expect(elapsed.length).toBeGreaterThan(0);
+    for (const i of elapsed) expect(i.blockedSinceISO, i.key).toBe(endOf.get(i.sprintId!));
+    for (const i of blocked.filter((b) => !elapsed.includes(b))) expect(i.blockedSinceISO, i.key).toBeNull();
+  });
 });

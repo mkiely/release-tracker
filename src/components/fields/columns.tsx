@@ -19,6 +19,7 @@ import { isAttributeField } from '../../lib/connectorFields';
 import { fmtDateValue } from '../../lib/dates';
 import { Avatar } from '../Avatar';
 import { StatusPill } from '../Badges';
+import { WithBlockedAge } from '../BlockedAge';
 import { DirtyDot } from '../DirtyDot';
 import { StreamChip } from '../StreamChip';
 import { typeVars } from '../typeColor';
@@ -144,7 +145,11 @@ export const STATUS_COLUMN: ItemColumn = {
   label: 'Status',
   width: { base: 200, var: 'status', min: 96 },
   sort: { kind: 'order', order: { 'Not Started': 0, 'In Progress': 1, 'Under Review': 2, Blocked: 3, Complete: 4 }, valueOf: (i) => i.status },
-  cell: (i) => <StatusPill status={i.status} sm label={i.statusNative?.label} />,
+  cell: (i) => (
+    <WithBlockedAge item={i}>
+      <StatusPill status={i.status} sm label={i.statusNative?.label} />
+    </WithBlockedAge>
+  ),
   fit: (items) => ({
     values: [...new Set(items.map((i) => i.statusNative?.label ?? i.status)), 'Status'],
     fontWeight: 'var(--rt-fw-semibold)',

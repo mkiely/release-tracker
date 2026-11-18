@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeSprint, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
+import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
 import { addDays, buildSprints, todayISO, workdaysInRange } from './dates';
 import { buildSprintReading } from './sprintReadings';
 import { aRelease, aSprint, aStream, aTeamOf, anEvent, anItem } from '../test/factories';
@@ -1137,5 +1137,17 @@ describe('deliveredPts — recorded closes', () => {
     expect(v.perSprint[1]).toMatchObject({ recorded: false });
     // Suggestion's mean over the same two sprints: (5 + 0) / 2, rounded.
     expect(velocitySuggestion(recorded, team, [done, lateFinish], 3, AFTER)!.recentAvg).toBe(3);
+  });
+});
+
+describe('blockedAge', () => {
+  it('counts calendar days from the first sighting, as a lower bound', () => {
+    expect(blockedAge({ status: 'Blocked', blockedSinceISO: '2026-04-13' }, '2026-04-20')).toEqual({ sinceISO: '2026-04-13', days: 7, long: true });
+    expect(blockedAge({ status: 'Blocked', blockedSinceISO: '2026-04-15' }, '2026-04-20')!.long).toBe(false);
+  });
+
+  it('is null for an item not Blocked, or Blocked but not yet seen', () => {
+    expect(blockedAge({ status: 'In Progress', blockedSinceISO: '2026-04-13' }, '2026-04-20')).toBeNull();
+    expect(blockedAge({ status: 'Blocked', blockedSinceISO: null }, '2026-04-20')).toBeNull();
   });
 });

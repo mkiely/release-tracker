@@ -41,6 +41,28 @@ export const closingStale = (sp: Sprint, today: string = todayISO()): boolean =>
 export const readingsIncomplete = (sp: Sprint, today: string = todayISO()): boolean =>
   openingLate(sp) || closingStale(sp, today);
 
+/**
+ * The earliest reading in an item's current unbroken spell of being Blocked, from the
+ * sprint readings alone — what the v33 migration (and the seed) can know before the
+ * live stamp starts counting. Readings that don't hold the item (it sat in no sprint
+ * then) are skipped, not treated as a recovery. Null when the item's latest reading
+ * doesn't show it Blocked: it was blocked after the record, so only the live stamp
+ * can date it.
+ */
+export function blockedSinceFromReadings(release: Release, itemId: string): string | null {
+  const seen = release.sprints
+    .flatMap((sp) => [sp.opening, sp.closing])
+    .filter((r): r is SprintReading => r != null)
+    .flatMap((r) => {
+      const it = r.items.find((i) => i.id === itemId);
+      return it ? [{ dateISO: r.dateISO, blocked: it.status === 'Blocked' }] : [];
+    })
+    .sort((a, b) => a.dateISO.localeCompare(b.dateISO));
+  let since: string | null = null;
+  for (let k = seen.length - 1; k >= 0 && seen[k].blocked; k--) since = seen[k].dateISO;
+  return since;
+}
+
 // ── Muted streams ───────────────────────────────────────────────────────────
 // A muted stream is not this team's work (WorkStream.muted) and leaves every total
 // over live data; it leaves these too. Readings don't record the flag, so it is read

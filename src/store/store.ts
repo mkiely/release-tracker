@@ -20,7 +20,7 @@ import { load, persist } from './storage';
 import { stampSprints } from './migrate';
 import { getBackup } from './backup';
 
-export { migrate, stampSprintReadings, stampSprints, stampStartedSprints } from './migrate';
+export { migrate, stampBlockedSince, stampSprintReadings, stampSprints, stampStartedSprints } from './migrate';
 export { LS_KEY, load, persist } from './storage';
 export type { ActionContext, Actions, ConnectorItemDraft, PushOutcome, SyncOutcome } from './actions';
 export {

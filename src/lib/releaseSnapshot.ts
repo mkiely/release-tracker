@@ -18,6 +18,7 @@
 import { MAX_URL_LENGTH, decodeJson, encodeJson } from './urlCodec';
 import type { HealthVerdict, RunwayVerdict, VelocityAttainment, VelocitySuggestion } from './derive';
 import {
+  blockedAge,
   capPct,
   effectiveStreamCodeFreeze,
   freezeSprintX,
@@ -48,9 +49,9 @@ export const SNAPSHOT_PARAM = 's';
  *  `segments`, one per unbroken run of work; v9 adds per-stream `openCount` /
  *  `unpointedCount` and the `overall.unpointed` roll-up; v10 adds the recorded sprint
  *  history — the `history` block, per-stream `burn.actual`, and `recorded`/`contributing`
- *  on `wholeRelease.perSprint`. Older payloads still decode — the viewer guards the added
- *  fields and defaults them. */
-export const SNAPSHOT_VERSION = 10;
+ *  on `wholeRelease.perSprint`; v11 adds the `blocked` tally. Older payloads still
+ *  decode — the viewer guards the added fields and defaults them. */
+export const SNAPSHOT_VERSION = 11;
 
 /** One recorded reading on a stream's burn line: [x, remaining, scope, hollow]. `x` is
  *  the fractional sprint position (freezeSprintX's axis); hollow is 1 for a late or
@@ -286,6 +287,9 @@ export interface SnapshotPayload {
    * which is why carry-over is a tally here rather than the app's list. Absent on older
    * payloads, and when no sprint has been observed.
    */
+  /** v11: items Blocked now, by how long they have been seen blocked — a tally, no
+   *  keys. Scoped like the headline completion figure. Absent when nothing is. */
+  blocked?: { items: number; long: number; longestDays: number | null };
   history?: {
     reviews: SnapshotReview[];
     /** The History tab's three statements, pre-worded: growth after a stream declared
@@ -595,7 +599,26 @@ export function buildSnapshot(
     },
     sprints,
     streams: outStreams,
+    ...blockedTally(scopedItems, today),
     ...historyBlock(release, items, visible, today),
+  };
+}
+
+/** The v11 `blocked` tally, or nothing when no item is Blocked. Items Blocked but not
+ *  yet seen so count, with no age. */
+function blockedTally(items: WorkItem[], today: string): { blocked?: NonNullable<SnapshotPayload['blocked']> } {
+  const blocked = items.filter((i) => i.status === 'Blocked');
+  if (blocked.length === 0) return {};
+  const ages = blocked.flatMap((i) => {
+    const a = blockedAge(i, today);
+    return a ? [a] : [];
+  });
+  return {
+    blocked: {
+      items: blocked.length,
+      long: ages.filter((a) => a.long).length,
+      longestDays: ages.length ? Math.max(...ages.map((a) => a.days)) : null,
+    },
   };
 }
 

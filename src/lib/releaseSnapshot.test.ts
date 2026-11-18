@@ -655,3 +655,23 @@ describe('history (v10)', () => {
     }
   });
 });
+
+describe('blocked tally (v11)', () => {
+  const NOW_ = '2026-04-20';
+  it('counts blocked items by observed age — a tally with no keys', () => {
+    const items = [
+      item({ id: 'a', key: 'ATL-1', status: 'Blocked', blockedSinceISO: '2026-04-06' }), // 14 days
+      item({ id: 'b', key: 'ATL-2', status: 'Blocked', blockedSinceISO: '2026-04-18' }), // 2 days
+      item({ id: 'c', key: 'ATL-3', status: 'Blocked', blockedSinceISO: null }), // not yet seen
+    ];
+    const snap = buildSnapshot(release(), team(), items, { now: NOW_ });
+    expect(snap.blocked).toEqual({ items: 3, long: 1, longestDays: 14 });
+    expect(JSON.stringify(snap.blocked)).not.toContain('ATL');
+  });
+
+  it('is scoped like the headline, and absent when nothing is blocked', () => {
+    const items = [item({ workStreamId: 'ws_auth', status: 'Blocked', blockedSinceISO: '2026-04-06' })];
+    expect(buildSnapshot(release(), team(), items, { now: NOW_, visibleStreamIds: new Set(['ws_pay']) }).blocked).toBeUndefined();
+    expect(buildSnapshot(release(), team(), [item()], { now: NOW_ }).blocked).toBeUndefined();
+  });
+});

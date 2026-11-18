@@ -175,6 +175,7 @@ export function upsertItem(
     createdISO: m.fields.createdAt ?? null,
     updatedISO: m.fields.updatedAt ?? null,
     createdBy: m.fields.createdBy ?? null,
+    blockedSinceISO: null, // app-owned, observed by the store; never set by sync
     statusNative,
     dirtyFields: [],
     syncedValues: baseline(),

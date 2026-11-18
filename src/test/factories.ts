@@ -169,6 +169,7 @@ export function anItem(over: Partial<WorkItem> = {}): WorkItem {
     attributes: {},
     createdISO: null,
     createdBy: null,
+    blockedSinceISO: null,
     updatedISO: null,
     ...over,
   };

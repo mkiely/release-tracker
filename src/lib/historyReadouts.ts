@@ -17,6 +17,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** "1 pt", "3 pts" — every point figure a readout prints goes through this. */
 export const ptsLabel = (n: number): string => plural(n, 'pt');
 
+// ── Blocked age ─────────────────────────────────────────────────────────────
+
+/** "First seen blocked Nov 9 — at least 9 days." The date is an observation, so
+ *  the wording is a lower bound wherever it appears. */
+export function blockedAgeSentence(sinceISO: string, days: number): string {
+  return `First seen blocked ${fmtShort(sinceISO)} — at least ${plural(days, 'day')}.`;
+}
+
 // ── Freshness ───────────────────────────────────────────────────────────────
 
 /** Plain-language caveats on a sprint's readings, empty when they are sound. */

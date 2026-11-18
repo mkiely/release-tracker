@@ -5,7 +5,7 @@
 // maths testable, and it's why `today` is a parameter throughout.
 
 import { STATUSES, type PlanningState, type Release, type Sprint, type StatusSeg, type Team, type WorkItem, type WorkStream } from '../types';
-import { between, todayISO, workdaysInRange } from './dates';
+import { between, dOf, todayISO, workdaysInRange } from './dates';
 
 /** Full capacity in person-days: contributing members × the sprint's actual business days. */
 export const fullCap = (team: Team | undefined, sprint: Sprint): number =>
@@ -153,6 +153,25 @@ export const UNPOINTED_WARN_SHARE = 0.25;
  *  items are excluded — a finished ticket needs no estimate to plan around. */
 export const isUnpointed = (i: Pick<WorkItem, 'points' | 'status'>): boolean =>
   i.status !== 'Complete' && !(i.points != null && i.points > 0);
+
+/** Days blocked at which an item reads as long-blocked — about a working week. */
+export const BLOCKED_LONG_DAYS = 7;
+
+export interface BlockedAge {
+  /** The first day it was seen Blocked in this spell (WorkItem.blockedSinceISO). */
+  sinceISO: string;
+  /** Calendar days from then to `today`. A lower bound, like the date it counts from. */
+  days: number;
+  long: boolean;
+}
+
+/** How long a Blocked item has been blocked, as observed; null when it isn't Blocked
+ *  or hasn't been seen blocked yet. */
+export function blockedAge(item: Pick<WorkItem, 'status' | 'blockedSinceISO'>, today: string = todayISO()): BlockedAge | null {
+  if (item.status !== 'Blocked' || !item.blockedSinceISO) return null;
+  const days = Math.max(0, Math.round((dOf(today).getTime() - dOf(item.blockedSinceISO).getTime()) / 86_400_000));
+  return { sinceISO: item.blockedSinceISO, days, long: days >= BLOCKED_LONG_DAYS };
+}
 
 /** True when enough of the open work is unpointed that the stream's verdicts
  *  shouldn't be trusted at face value. */

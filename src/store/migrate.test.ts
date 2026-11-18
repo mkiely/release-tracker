@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { migrate, stampSprintReadings, stampSprints } from './store';
+import { migrate, stampBlockedSince, stampSprintReadings, stampSprints } from './store';
 import { SCHEMA_VERSION, type AppState } from '../types';
 import { aRelease, aSprint, aState, aTeamOf, anItem } from '../test/factories';
 
@@ -907,5 +907,51 @@ describe('stampSprints', () => {
     const out = stampSprints(s, '2026-04-15');
     expect(out.releases[0].sprints[0].plannedVelocity).toBe(30);
     expect(out.releases[0].sprints[0].opening).not.toBeNull();
+  });
+});
+
+describe('stampBlockedSince', () => {
+  it('stamps the first sighting, keeps it, and clears it when unblocked', () => {
+    const blocked = aState({ items: [anItem({ id: 'a', status: 'Blocked' })] });
+    const first = stampBlockedSince(blocked, '2026-04-15');
+    expect(first.items[0].blockedSinceISO).toBe('2026-04-15');
+    // A later observation of the same spell can only be later — the date stays.
+    expect(stampBlockedSince(first, '2026-04-20')).toBe(first);
+    const cleared = stampBlockedSince({ ...first, items: [{ ...first.items[0], status: 'In Progress' }] }, '2026-04-21');
+    expect(cleared.items[0].blockedSinceISO).toBeNull();
+  });
+
+  it('runs as part of every observation', () => {
+    const out = stampSprints(aState({ items: [anItem({ status: 'Blocked' })] }), '2026-04-15');
+    expect(out.items[0].blockedSinceISO).toBe('2026-04-15');
+  });
+});
+
+describe('migrate v32 → v33 (blockedSinceISO)', () => {
+  const reading = (status: string) => ({
+    dateISO: '2026-04-13', contributingCount: 2,
+    items: [{ id: 'it1', key: 'K-1', points: 3, workStreamId: null, status }], streams: [],
+  });
+  const v32 = (status: string, readingStatus: string | null) => ({
+    version: 32,
+    teams: [],
+    releases: [{
+      id: 'r1', name: 'R', startISO: '2026-04-13', teamId: 't1', workStreams: [], events: [],
+      sprints: [{ id: 'sp1', name: 'Sprint 1', startISO: '2026-04-13', endISO: '2026-04-26', daysOff: 0, externalId: null, plannedVelocity: 30,
+        opening: readingStatus ? reading(readingStatus) : null, closing: null }],
+      codeFreezeISO: null, externalId: null, connector: null, sync: null, sprintLengthDays: 14,
+    }],
+    items: [{ id: 'it1', releaseId: 'r1', workStreamId: null, sprintId: 'sp1', key: 'K-1', subject: 'S', description: '', status, points: 3, externalId: null, assignedMemberId: null, build: null, externalUrl: null, dirtyFields: [], itemType: null, createdISO: null, updatedISO: null, createdBy: null }],
+    meta: { lastSyncISO: null },
+  });
+
+  it('backfills a Blocked item from its readings — observation only, no clock', () => {
+    expect(migrate(v32('Blocked', 'Blocked'))!.items[0].blockedSinceISO).toBe('2026-04-13');
+  });
+
+  it('leaves it null when no reading saw it Blocked, and for anything not Blocked', () => {
+    expect(migrate(v32('Blocked', 'In Progress'))!.items[0].blockedSinceISO).toBeNull();
+    expect(migrate(v32('In Progress', 'Blocked'))!.items[0].blockedSinceISO).toBeNull();
+    expect(migrate(v32('Blocked', null))!.version).toBe(SCHEMA_VERSION);
   });
 });
