@@ -55,20 +55,45 @@
   font-weight: var(--rt-fw-semibold);
 }
 
+/* Two rows. The first holds the identity (crumbs + title) and the actions; the
+   second holds the metadata line, full width under BOTH. The metadata used to sit
+   inside the identity block, so the block was as wide as its longest line — and a
+   sprint's capacity/days-off line is long enough to push the actions onto a row
+   of their own almost every time. Under the actions it costs one short line.
+
+   A grid only to align the metadata with the title: the back button (the lead)
+   gets its own column, and rows 1 and 2 share the column after it. */
+.topBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  padding: 14px 24px;
+  border-bottom: 1.5px solid var(--rt-line);
+  background: var(--rt-paper);
+  flex: 0 0 auto;
+}
+.topBarWithLead {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.topBarLead {
+  grid-row: 1;
+  display: flex;
+}
+
 /* When identity and actions can't share a line, the actions drop to a second,
    right-aligned row. Wrapping is the last resort, after the label-collapse ladder
    (useNarrowChrome): before it existed, an action row too wide to fit painted over
    the palette cluster and the title, which no width or text size should allow. */
-.topBar {
+.topBarRow {
+  grid-row: 1;
+  grid-column: -2 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
-  padding: 14px 24px;
-  border-bottom: 1.5px solid var(--rt-line);
-  background: var(--rt-paper);
-  flex: 0 0 auto;
+  min-width: 0;
 }
 
 /* The identity block claims the space the action row gives back, and is the LAST
@@ -76,9 +101,6 @@
    wraps below. Its flex-basis is its own content width, so the header wraps
    exactly when the title would otherwise be squeezed under the buttons. */
 .topBarLeft {
-  display: flex;
-  align-items: center;
-  gap: 14px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -93,8 +115,10 @@
 
 /* Metadata wraps onto a second line rather than ellipsizing or overflowing: team,
    sprint and stream names stay whole at every width. Labels are kept short enough
-   that one line is the common case. */
+   that one line is the common case — easier now it has the header's full width. */
 .topBarSub {
+  grid-row: 2;
+  grid-column: -2 / -1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
