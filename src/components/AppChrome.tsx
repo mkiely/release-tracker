@@ -175,10 +175,10 @@ export function TopBar({
   right?: ReactNode;
 }) {
   return (
-    <div className={styles.topBar}>
-      <div className={styles.topBarLeft}>
-        {left}
-        <div style={{ minWidth: 0 }}>
+    <div className={`${styles.topBar} ${left ? styles.topBarWithLead : ''}`}>
+      {left && <div className={styles.topBarLead}>{left}</div>}
+      <div className={styles.topBarRow}>
+        <div className={styles.topBarLeft}>
           {crumbs && crumbs.length > 0 && <Breadcrumb crumbs={crumbs} marginBottom={4} />}
           {typeof title === 'string' ? (
             <div className={styles.topBarTitle} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -188,17 +188,17 @@ export function TopBar({
           ) : (
             title
           )}
-          {sub && <div className={styles.topBarSub}>{sub}</div>}
+        </div>
+        <div className={styles.topBarRight}>
+          {right && <div className={styles.topBarActions}>{right}</div>}
+          <div className={right ? styles.topBarPaletteDivider : styles.topBarPalette} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <BackupControl />
+            <PresentationToggle />
+            <SettingsPanel />
+          </div>
         </div>
       </div>
-      <div className={styles.topBarRight}>
-        {right && <div className={styles.topBarActions}>{right}</div>}
-        <div className={right ? styles.topBarPaletteDivider : styles.topBarPalette} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <BackupControl />
-          <PresentationToggle />
-          <SettingsPanel />
-        </div>
-      </div>
+      {sub && <div className={styles.topBarSub}>{sub}</div>}
     </div>
   );
 }
