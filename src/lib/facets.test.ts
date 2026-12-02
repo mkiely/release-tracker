@@ -139,7 +139,7 @@ describe('pointsFacet', () => {
     item({ id: 'c', points: 0 }),
   ];
 
-  it('offers Estimated and Unpointed when both are present', () => {
+  it('offers Estimated and Unpointed', () => {
     const [g] = buildFacetGroups([pointsFacet()], items, new Map());
     expect(g.options).toEqual([
       { value: POINTS_ESTIMATED, label: 'Estimated' },
@@ -153,9 +153,9 @@ describe('pointsFacet', () => {
     expect(applyFacets(items, groups).map((i) => i.id)).toEqual(['b']);
   });
 
-  it('hides when every item is estimated', () => {
+  it('stays visible when every item is estimated — an empty Unpointed list is the answer', () => {
     const [g] = buildFacetGroups([pointsFacet()], [item({ points: 5 })], new Map());
-    expect(g.visible).toBe(false);
+    expect(g.visible).toBe(true);
   });
 });
 

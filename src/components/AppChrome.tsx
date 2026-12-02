@@ -10,7 +10,7 @@ import type { Release } from '../types';
 import { getActions, selDirtyCount, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { useConnectorMeta } from '../hooks/useConnectorMeta';
-import { NARROW_CHROME, useMediaQuery } from '../hooks/useMediaQuery';
+import { useNarrowChrome } from '../hooks/useMediaQuery';
 import { connectorCreateTypes } from '../sync/client';
 import { relTime } from '../lib/dates';
 import { BackupControl } from './BackupControl';
@@ -248,7 +248,7 @@ export function SyncControls({
 }) {
   const { openModal } = useApp();
   const dirtyCount = useStore((s) => selDirtyCount(s, release.id));
-  const narrow = useMediaQuery(NARROW_CHROME);
+  const narrow = useNarrowChrome();
   const [busy, setBusy] = useState(false);
   if (!release.connector) return null;
 

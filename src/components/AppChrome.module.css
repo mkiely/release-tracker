@@ -55,11 +55,16 @@
   font-weight: var(--rt-fw-semibold);
 }
 
+/* When identity and actions can't share a line, the actions drop to a second,
+   right-aligned row. Wrapping is the last resort, after the label-collapse ladder
+   (useNarrowChrome): before it existed, an action row too wide to fit painted over
+   the palette cluster and the title, which no width or text size should allow. */
 .topBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
   padding: 14px 24px;
   border-bottom: 1.5px solid var(--rt-line);
   background: var(--rt-paper);
@@ -67,9 +72,9 @@
 }
 
 /* The identity block claims the space the action row gives back, and is the LAST
-   thing allowed to shrink: commands yield first, navigation next, identity never.
-   Without the floor, .topBarRight (which never shrinks) squeezes this to nothing
-   and the nowrap sub-line paints straight through the buttons. */
+   thing allowed to shrink: commands yield first (their labels), then the row
+   wraps below. Its flex-basis is its own content width, so the header wraps
+   exactly when the title would otherwise be squeezed under the buttons. */
 .topBarLeft {
   display: flex;
   align-items: center;
@@ -101,16 +106,22 @@
   min-width: 0;
 }
 
+/* Shrinkable only once it has a row of its own: line breaking uses the full
+   content width, so the row wraps below the identity before anything shrinks.
+   Narrower than even its own row, the actions wrap among themselves. */
 .topBarRight {
   display: flex;
   align-items: center;
   gap: 12px;
   flex: 0 1 auto;
   min-width: 0;
+  margin-left: auto;
 }
 
 .topBarActions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 9px;
   min-width: 0;

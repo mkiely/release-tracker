@@ -15,7 +15,7 @@ import { TeamLink } from './TeamLink';
 import { VDivider } from './VDivider';
 import { AxisModeStore, useAxisMode, type AxisMode } from '../store/axisMode';
 import { useAutoSync } from '../hooks/useAutoSync';
-import { useMediaQuery, NARROW_CHROME } from '../hooks/useMediaQuery';
+import { useNarrowChrome } from '../hooks/useMediaQuery';
 import styles from './ReleaseChrome.module.css';
 
 /** Most overriding streams the freeze readout's tooltip names before it summarizes
@@ -112,7 +112,7 @@ export function ReleaseChrome({
   const axis = useAxisMode();
   // Collapse ladder: below this width the "add" zone drops to icon-only, before
   // anything in the navigate or exchange zones gives ground.
-  const narrow = useMediaQuery(NARROW_CHROME);
+  const narrow = useNarrowChrome();
   // Background auto-sync while this release is open, at its configured cadence (off by default).
   useAutoSync(r);
   // Capability handshake verdict, from the release's catalog snapshot: which

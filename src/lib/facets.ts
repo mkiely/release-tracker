@@ -220,8 +220,9 @@ export function streamItemFacet(streams: WorkStream[]): FacetDef<WorkItem> {
 
 /** Points — estimated vs not. Only null is unpointed: `points: 0` is a deliberate
  *  "no effort" estimate someone made, while null means nobody has sized the item
- *  yet, which is what a team scans for before a planning meeting. Options are
- *  observed, so the facet hides when every item in view is on the same side. */
+ *  yet, which is what a team scans for before a planning meeting. Always visible,
+ *  like status: "is anything here unpointed?" is the question, so a fully pointed
+ *  view must still offer the chip — an empty result is the answer. */
 export const POINTS_ESTIMATED = 'estimated';
 
 export function pointsFacet(): FacetDef<WorkItem> {
@@ -229,13 +230,12 @@ export function pointsFacet(): FacetDef<WorkItem> {
     key: 'points',
     label: 'Points',
     scope: 'item',
-    options: (items) => {
-      const out: FacetOption[] = [];
-      if (items.some((i) => i.points !== null)) out.push({ value: POINTS_ESTIMATED, label: 'Estimated' });
-      if (items.some((i) => i.points === null)) out.push({ value: FACET_NONE, label: 'Unpointed' });
-      return out;
-    },
+    options: () => [
+      { value: POINTS_ESTIMATED, label: 'Estimated' },
+      { value: FACET_NONE, label: 'Unpointed' },
+    ],
     valueOf: (i) => (i.points === null ? FACET_NONE : POINTS_ESTIMATED),
+    alwaysVisible: true,
   };
 }
 

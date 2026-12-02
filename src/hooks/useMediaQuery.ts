@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useEffectiveTypeScale } from '../store/textScale';
 
 /**
  * Subscribes to a CSS media query. Used by the top-bar collapse ladder, where the
@@ -35,4 +36,14 @@ export function useMediaQuery(query: string): boolean {
  * to protect. Raised from 1260 when the connector cluster split Pull and Push
  * into two controls (~110px), which is exactly the width this has to track.
  */
-export const NARROW_CHROME = '(max-width: 1380px)';
+const NARROW_CHROME_PX = 1380;
+
+/**
+ * The collapse ladder's trigger, scaled with the text size: the action row's width
+ * is mostly label text, so at Larger text (×1.3) it needs ~1.3× the room and the
+ * fixed 1380px fired far too late — the row overran the palette cluster instead.
+ */
+export function useNarrowChrome(): boolean {
+  const scale = useEffectiveTypeScale();
+  return useMediaQuery(`(max-width: ${Math.round(NARROW_CHROME_PX * scale)}px)`);
+}
