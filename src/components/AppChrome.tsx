@@ -10,7 +10,7 @@ import type { Release } from '../types';
 import { getActions, selDirtyCount, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { useConnectorMeta } from '../hooks/useConnectorMeta';
-import { NARROW_CHROME, useMediaQuery } from '../hooks/useMediaQuery';
+import { useNarrowChrome } from '../hooks/useMediaQuery';
 import { connectorCreateTypes } from '../sync/client';
 import { relTime } from '../lib/dates';
 import { BackupControl } from './BackupControl';
@@ -248,7 +248,7 @@ export function SyncControls({
 }) {
   const { openModal } = useApp();
   const dirtyCount = useStore((s) => selDirtyCount(s, release.id));
-  const narrow = useMediaQuery(NARROW_CHROME);
+  const narrow = useNarrowChrome();
   const [busy, setBusy] = useState(false);
   if (!release.connector) return null;
 
@@ -355,8 +355,12 @@ export function ReleaseActions({
   onSync,
   onNewItem,
   newItemIcon,
+  onNavigateToBacklog,
 }: {
   release: Release;
+  /** The Backlog destination. Omitted on the backlog itself, the one release
+   *  screen it would point back at. */
+  onNavigateToBacklog?: () => void;
   /** Screen-specific actions, rendered before the shared ones. */
   leading?: ReactNode;
   onPush: () => void | Promise<void>;
@@ -366,6 +370,11 @@ export function ReleaseActions({
 }) {
   return (
     <>
+      {onNavigateToBacklog && (
+        <PButton variant="subtle" sm icon={Icon.backlog} onClick={onNavigateToBacklog} title="All incomplete work in this release">
+          Backlog
+        </PButton>
+      )}
       {leading}
       <ShareButton release={release} />
       <SyncControls release={release} onSync={onSync} onPush={onPush} />

@@ -51,6 +51,7 @@ export function SprintView({
   search,
   onSync,
   onPush,
+  onNavigateToBacklog,
   notify,
 }: SprintViewProps) {
   return (
@@ -102,6 +103,7 @@ export function SprintView({
             release={r}
             leading={<EditSprintButton release={r} onEditSprint={onEditSprint} />}
             onPush={onPush}
+            onNavigateToBacklog={onNavigateToBacklog}
             onSync={onSync}
             onNewItem={onNewItem}
           />

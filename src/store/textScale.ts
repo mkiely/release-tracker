@@ -43,6 +43,15 @@ PresentationStore.sub(() => applyScale(TextScaleStore.get()));
 
 export const useTextScale = TextScaleStore.use;
 
+/** The effective scale (baseline × any presentation bump) as React state, for
+ *  layout decisions that must track text size — a pixel breakpoint sized for
+ *  default text is too narrow once every label is 30% wider. */
+export function useEffectiveTypeScale(): number {
+  const id = TextScaleStore.use();
+  const presenting = PresentationStore.use();
+  return scaleOf(id) * (presenting ? PRESENTATION_SCALE : 1);
+}
+
 /**
  * The effective --rt-type-scale currently applied to <html> (baseline × any
  * presentation bump) as a number. Read from the DOM rather than the stores so it

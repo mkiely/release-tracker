@@ -128,8 +128,11 @@
   opacity: 0.8;
 }
 
+/* Body text is already ink at a readable weight, so semibold barely separated
+   from it. Heading weight is the step that reads as emphasis at a glance —
+   including on a shared screen, where the presenter uses this same rule. */
 .content strong {
-  font-weight: var(--rt-fw-semibold);
+  font-weight: var(--rt-fw-heading);
   color: var(--rt-ink);
 }
 

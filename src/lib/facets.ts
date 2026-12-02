@@ -178,6 +178,8 @@ export function typeFacet(): FacetDef<WorkItem> {
       return out;
     },
     valueOf: (i) => i.itemType?.label ?? FACET_NONE,
+    // A connector catalog can declare many types; a menu keeps them off the bar.
+    collapse: true,
     chip: { vars: (v) => typeVars(v) },
   };
 }
@@ -215,6 +217,27 @@ export function streamItemFacet(streams: WorkStream[]): FacetDef<WorkItem> {
     },
     valueOf: (i) => i.workStreamId ?? FACET_NONE,
     chip: { vars: (v) => (v === FACET_NONE ? undefined : streamVars(v)) },
+  };
+}
+
+/** Points — estimated vs not. Only null is unpointed: `points: 0` is a deliberate
+ *  "no effort" estimate someone made, while null means nobody has sized the item
+ *  yet, which is what a team scans for before a planning meeting. Always visible,
+ *  like status: "is anything here unpointed?" is the question, so a fully pointed
+ *  view must still offer the chip — an empty result is the answer. */
+export const POINTS_ESTIMATED = 'estimated';
+
+export function pointsFacet(): FacetDef<WorkItem> {
+  return {
+    key: 'points',
+    label: 'Points',
+    scope: 'item',
+    options: () => [
+      { value: POINTS_ESTIMATED, label: 'Estimated' },
+      { value: FACET_NONE, label: 'Unpointed' },
+    ],
+    valueOf: (i) => (i.points === null ? FACET_NONE : POINTS_ESTIMATED),
+    alwaysVisible: true,
   };
 }
 

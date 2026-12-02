@@ -20,6 +20,7 @@ type WorkStreamChromeProps = Pick<
   | 'onNewItem'
   | 'onSync'
   | 'onPush'
+  | 'onNavigateToBacklog'
   | 'totalItemCount'
   | 'totalPts'
   | 'forecast'
@@ -53,6 +54,7 @@ export function WorkStreamChrome({
   onNewItem,
   onSync,
   onPush,
+  onNavigateToBacklog,
   totalItemCount,
   totalPts,
   forecast,
@@ -114,6 +116,7 @@ export function WorkStreamChrome({
           <ReleaseActions
             release={r}
             onPush={onPush}
+            onNavigateToBacklog={onNavigateToBacklog}
             onSync={onSync}
             onNewItem={onNewItem}
             newItemIcon={Icon.plus}

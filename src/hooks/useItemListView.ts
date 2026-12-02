@@ -10,6 +10,7 @@ import {
   catalogItemFacets,
   isAnyFacetActive,
   memberFacet,
+  pointsFacet,
   statusFacet,
   streamItemFacet,
   typeFacet,
@@ -56,6 +57,8 @@ export interface ItemListViewProps {
   onClearFilters: () => void;
   onSync: () => void;
   onPush: () => void;
+  /** Absent on the backlog itself. */
+  onNavigateToBacklog?: () => void;
   notify: (msg: string) => void;
 }
 
@@ -82,12 +85,13 @@ function useItemListView(variant: ItemListVariant): ItemListViewProps | null {
       ? [
           statusFacet(['Complete']),
           typeFacet(),
+          pointsFacet(),
           memberFacet(team),
           streamItemFacet(r.workStreams),
           buildItemFacet(),
           ...catalogItemFacets(r.catalog),
         ]
-      : [statusFacet(), typeFacet(), ...catalogItemFacets(r.catalog)];
+      : [statusFacet(), typeFacet(), pointsFacet(), ...catalogItemFacets(r.catalog)];
   const facetGroups = buildFacetGroups(defs, items, facetState.selections);
   const filteredItems = applyFacets(items, facetGroups).filter((i) => matchesQuery(i, search.query));
   const isFiltered = isAnyFacetActive(facetGroups) || search.query.trim() !== '';
@@ -118,6 +122,7 @@ function useItemListView(variant: ItemListVariant): ItemListViewProps | null {
     },
     onSync: () => onSync(id),
     onPush: () => onPush(id),
+    onNavigateToBacklog: variant === 'backlog' ? undefined : () => navigate(`/releases/${id}/backlog`),
     notify,
   };
 }

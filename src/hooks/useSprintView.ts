@@ -4,7 +4,7 @@ import { selRelease, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { activeSprint, capPct, sprintEventChips, sprintVel, sumPoints, type EventChip } from '../lib/derive';
 import { freezeChipModal } from './freezeChipModal';
-import { applyFacets, buildFacetGroups, buildItemFacet, catalogItemFacets, isAnyFacetActive, memberFacet, statusFacet, typeFacet } from '../lib/facets';
+import { applyFacets, buildFacetGroups, buildItemFacet, catalogItemFacets, isAnyFacetActive, memberFacet, pointsFacet, statusFacet, typeFacet } from '../lib/facets';
 import type { FacetGroup } from '../lib/facets';
 import { useFacetSelections } from './useFacets';
 import { useItemSearch, type ItemSearch } from './useItemSearch';
@@ -64,6 +64,7 @@ export interface SprintViewProps {
   onClearFilters: () => void;
   onSync: () => void;
   onPush: () => void;
+  onNavigateToBacklog: () => void;
   notify: (msg: string) => void;
 }
 
@@ -99,7 +100,7 @@ export function useSprintView(): SprintViewProps | null {
   const review = recorded ? reviewReadout(recorded, today) : null;
 
   const facetGroups = buildFacetGroups(
-    [memberFacet(team), statusFacet(), typeFacet(), buildItemFacet(), ...catalogItemFacets(r.catalog)],
+    [memberFacet(team), statusFacet(), typeFacet(), pointsFacet(), buildItemFacet(), ...catalogItemFacets(r.catalog)],
     items,
     facetState.selections,
   );
@@ -154,6 +155,7 @@ export function useSprintView(): SprintViewProps | null {
     },
     onSync: () => onSync(id),
     onPush: () => onPush(id),
+    onNavigateToBacklog: () => navigate(`/releases/${id}/backlog`),
     notify,
   };
 }
