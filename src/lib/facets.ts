@@ -178,6 +178,8 @@ export function typeFacet(): FacetDef<WorkItem> {
       return out;
     },
     valueOf: (i) => i.itemType?.label ?? FACET_NONE,
+    // A connector catalog can declare many types; a menu keeps them off the bar.
+    collapse: true,
     chip: { vars: (v) => typeVars(v) },
   };
 }
