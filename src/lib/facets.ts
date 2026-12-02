@@ -218,6 +218,27 @@ export function streamItemFacet(streams: WorkStream[]): FacetDef<WorkItem> {
   };
 }
 
+/** Points — estimated vs not. Only null is unpointed: `points: 0` is a deliberate
+ *  "no effort" estimate someone made, while null means nobody has sized the item
+ *  yet, which is what a team scans for before a planning meeting. Options are
+ *  observed, so the facet hides when every item in view is on the same side. */
+export const POINTS_ESTIMATED = 'estimated';
+
+export function pointsFacet(): FacetDef<WorkItem> {
+  return {
+    key: 'points',
+    label: 'Points',
+    scope: 'item',
+    options: (items) => {
+      const out: FacetOption[] = [];
+      if (items.some((i) => i.points !== null)) out.push({ value: POINTS_ESTIMATED, label: 'Estimated' });
+      if (items.some((i) => i.points === null)) out.push({ value: FACET_NONE, label: 'Unpointed' });
+      return out;
+    },
+    valueOf: (i) => (i.points === null ? FACET_NONE : POINTS_ESTIMATED),
+  };
+}
+
 /** Item build — observed carried-in builds, prefix-grouped so point builds
  *  ('264.1', '264.2') collapse under their line ('264'). */
 export function buildItemFacet(): FacetDef<WorkItem> {

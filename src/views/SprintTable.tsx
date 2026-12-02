@@ -155,6 +155,7 @@ export function SprintTable({
   search,
   onSync,
   onPush,
+  onNavigateToBacklog,
   notify,
 }: SprintViewProps) {
   const members = team?.members ?? [];
@@ -213,6 +214,7 @@ export function SprintTable({
             release={r}
             leading={<EditSprintButton release={r} onEditSprint={onEditSprint} />}
             onPush={onPush}
+            onNavigateToBacklog={onNavigateToBacklog}
             onSync={onSync}
             onNewItem={onNewItem}
           />

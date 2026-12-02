@@ -355,8 +355,12 @@ export function ReleaseActions({
   onSync,
   onNewItem,
   newItemIcon,
+  onNavigateToBacklog,
 }: {
   release: Release;
+  /** The Backlog destination. Omitted on the backlog itself, the one release
+   *  screen it would point back at. */
+  onNavigateToBacklog?: () => void;
   /** Screen-specific actions, rendered before the shared ones. */
   leading?: ReactNode;
   onPush: () => void | Promise<void>;
@@ -366,6 +370,11 @@ export function ReleaseActions({
 }) {
   return (
     <>
+      {onNavigateToBacklog && (
+        <PButton variant="subtle" sm icon={Icon.backlog} onClick={onNavigateToBacklog} title="All incomplete work in this release">
+          Backlog
+        </PButton>
+      )}
       {leading}
       <ShareButton release={release} />
       <SyncControls release={release} onSync={onSync} onPush={onPush} />

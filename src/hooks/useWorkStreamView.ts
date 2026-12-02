@@ -3,7 +3,7 @@ import { selRelease, selItemsForStream, selTeam, useStore } from '../store/store
 import { useApp } from '../app-context';
 import { activeSprint, sumPoints, type StreamForecast, type StreamHealth, type StreamRunway } from '../lib/derive';
 import { assessStream } from '../lib/streamAssessment';
-import { applyFacets, buildFacetGroups, catalogItemFacets, isAnyFacetActive, statusFacet, typeFacet } from '../lib/facets';
+import { applyFacets, buildFacetGroups, catalogItemFacets, isAnyFacetActive, pointsFacet, statusFacet, typeFacet } from '../lib/facets';
 import type { FacetGroup } from '../lib/facets';
 import { useFacetSelections } from './useFacets';
 import { useItemSearch, type ItemSearch } from './useItemSearch';
@@ -42,6 +42,7 @@ export interface WorkStreamViewProps {
   onClearFilters: () => void;
   onSync: () => void;
   onPush: () => void;
+  onNavigateToBacklog: () => void;
   notify: (msg: string) => void;
 }
 
@@ -68,7 +69,7 @@ export function useWorkStreamView(): WorkStreamViewProps | null {
   const totalPts = sumPoints(items);
 
   const facetGroups = buildFacetGroups(
-    [statusFacet(), typeFacet(), ...catalogItemFacets(r.catalog)],
+    [statusFacet(), typeFacet(), pointsFacet(), ...catalogItemFacets(r.catalog)],
     items,
     facetState.selections,
   );
@@ -109,6 +110,7 @@ export function useWorkStreamView(): WorkStreamViewProps | null {
     },
     onSync: () => onSync(id),
     onPush: () => onPush(id),
+    onNavigateToBacklog: () => navigate(`/releases/${id}/backlog`),
     notify,
   };
 }

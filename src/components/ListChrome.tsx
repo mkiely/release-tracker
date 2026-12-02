@@ -18,6 +18,7 @@ type ListChromeProps = Pick<
   | 'onNewItem'
   | 'onSync'
   | 'onPush'
+  | 'onNavigateToBacklog'
   | 'totalItemCount'
   | 'totalPts'
 > & {
@@ -38,6 +39,7 @@ export function ListChrome({
   onNewItem,
   onSync,
   onPush,
+  onNavigateToBacklog,
   totalItemCount,
   totalPts,
   toolbar,
@@ -62,6 +64,7 @@ export function ListChrome({
           <ReleaseActions
             release={r}
             onPush={onPush}
+            onNavigateToBacklog={onNavigateToBacklog}
             onSync={onSync}
             onNewItem={onNewItem}
             newItemIcon={Icon.plus}

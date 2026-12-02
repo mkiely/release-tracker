@@ -286,29 +286,24 @@ export function WorkItemDetailModal({ itemId, onClose }: { itemId: string; onClo
             </PField>
             <PField
               fill
-              label={
-                <span className={styles.descLabel}>
-                  Description
-                  <button
-                    type="button"
-                    className={styles.presentBtn}
-                    onClick={(e) => {
-                      // Inside the field's <label>: keep the click from also focusing the editor.
-                      e.preventDefault();
-                      setPresenting(true);
-                    }}
-                    title="Present the description full-screen, for reading it together in a meeting"
-                  >
-                    {Icon.present}
-                    Present
-                  </button>
-                </span>
+              label="Description"
+              action={
+                <button
+                  type="button"
+                  className={styles.presentBtn}
+                  onClick={() => setPresenting(true)}
+                  title="Present the description full-screen, for reading it together in a meeting"
+                >
+                  {Icon.present}
+                  Present
+                </button>
               }
             >
               {it.descriptionFormat === 'html' ? (
-                <RichTextEditor value={desc} editable={canWrite('description')} onChange={setDesc} />
+                <RichTextEditor value={desc} editable={canWrite('description')} onChange={setDesc} ariaLabel="Description" />
               ) : (
                 <PTextarea
+                  aria-label="Description"
                   value={desc}
                   disabled={!canWrite('description')}
                   placeholder="No description yet — add detail, acceptance criteria, links…"

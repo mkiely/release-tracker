@@ -83,8 +83,11 @@ export function RichTextEditor({
   editable = true,
   variant = 'field',
   columns,
+  ariaLabel,
 }: {
   value: string;
+  /** Accessible name, for a field that isn't wrapped in a <label> (see PField's `action`). */
+  ariaLabel?: string;
   onChange?: (html: string) => void;
   editable?: boolean;
   variant?: 'field' | 'present';
@@ -99,7 +102,10 @@ export function RichTextEditor({
     // Avoid the strict-mode double-mount hydration warning; render in an effect.
     immediatelyRender: false,
     editorProps: {
-      attributes: { class: present ? `${styles.content} ${styles.presentContent}` : styles.content },
+      attributes: {
+        class: present ? `${styles.content} ${styles.presentContent}` : styles.content,
+        ...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
+      },
       // Format pasted Markdown. We key off the plain-text flavor: if it looks like
       // Markdown we convert it, even when the clipboard also carries an HTML flavor
       // (most apps attach one for plain-text copies, which is just the literal

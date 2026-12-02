@@ -9,6 +9,8 @@ import {
   catalogStreamFacets,
   isAnyFacetActive,
   memberFacet,
+  pointsFacet,
+  POINTS_ESTIMATED,
   prefixGroup,
   statusFacet,
   streamItemFacet,
@@ -127,6 +129,33 @@ describe('streamItemFacet', () => {
   it('selecting a stream matches its items', () => {
     const groups = buildFacetGroups([streamItemFacet(streams)], items, selections([['stream', ['ws1']]]));
     expect(applyFacets(items, groups).map((i) => i.id)).toEqual(['a']);
+  });
+});
+
+describe('pointsFacet', () => {
+  const items = [
+    item({ id: 'a', points: 3 }),
+    item({ id: 'b', points: null }),
+    item({ id: 'c', points: 0 }),
+  ];
+
+  it('offers Estimated and Unpointed when both are present', () => {
+    const [g] = buildFacetGroups([pointsFacet()], items, new Map());
+    expect(g.options).toEqual([
+      { value: POINTS_ESTIMATED, label: 'Estimated' },
+      { value: FACET_NONE, label: 'Unpointed' },
+    ]);
+    expect(g.visible).toBe(true);
+  });
+
+  it('selecting Unpointed matches only items with no estimate — zero is an estimate', () => {
+    const groups = buildFacetGroups([pointsFacet()], items, selections([['points', [FACET_NONE]]]));
+    expect(applyFacets(items, groups).map((i) => i.id)).toEqual(['b']);
+  });
+
+  it('hides when every item is estimated', () => {
+    const [g] = buildFacetGroups([pointsFacet()], [item({ points: 5 })], new Map());
+    expect(g.visible).toBe(false);
   });
 });
 

@@ -19,7 +19,11 @@ import fieldStyles from './ui/PField.module.css';
 import metaStyles from './ui/MetaLine.module.css';
 
 /** A labelled form field: an optional uppercase label (with an optional inline
- *  hint) above whatever control is passed as children. Wraps in a `<label>`. */
+ *  hint) above whatever control is passed as children. Wraps in a `<label>`,
+ *  unless the field carries an `action`: a label forwards a click anywhere inside
+ *  it to its first button, so a button in the label row turned every click in the
+ *  control into a press of that button. With an action the field is a plain
+ *  `<div>`, and the control names itself (aria-label) instead. */
 export function PField({
   label,
   hint,
@@ -27,8 +31,11 @@ export function PField({
   style,
   className,
   fill,
+  action,
 }: {
   label?: ReactNode;
+  /** A control at the end of the label row (the description's Present button). */
+  action?: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
   style?: CSSProperties;
@@ -38,14 +45,27 @@ export function PField({
    *  description, whose control is the last child. */
   fill?: boolean;
 }) {
-  return (
-    <label className={`${fieldStyles.field} ${fill ? fieldStyles.fill : ''} ${className ?? ''}`} style={{ minWidth: 0, ...style }}>
-      {label && (
-        <span className={fieldStyles.label}>
-          {label}
-          {hint && <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 'var(--rt-fw-medium)', color: 'var(--rt-t3)' }}> · {hint}</span>}
+  const cls = `${fieldStyles.field} ${fill ? fieldStyles.fill : ''} ${className ?? ''}`;
+  const labelEl = label && (
+    <span className={fieldStyles.label}>
+      {label}
+      {hint && <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 'var(--rt-fw-medium)', color: 'var(--rt-t3)' }}> · {hint}</span>}
+    </span>
+  );
+  if (action) {
+    return (
+      <div className={cls} style={{ minWidth: 0, ...style }}>
+        <span className={fieldStyles.labelRow}>
+          {labelEl}
+          {action}
         </span>
-      )}
+        {children}
+      </div>
+    );
+  }
+  return (
+    <label className={cls} style={{ minWidth: 0, ...style }}>
+      {labelEl}
       {children}
     </label>
   );
