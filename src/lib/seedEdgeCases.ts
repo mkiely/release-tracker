@@ -21,7 +21,7 @@ import {
   type Release,
   type Sprint,
   type Status,
-  type WorkItem,
+  type LegacyWorkItem,
   type WorkStream,
 } from '../types';
 import { addDays, uid } from './dates';
@@ -197,7 +197,7 @@ export const EDGE_TEAM_ID = 'team_edge';
  * `todayISO` anchors it so sprint 5 is active — mid-release, with elapsed sprints
  * behind (for velocity attainment) and unplanned ones ahead (for the runway).
  */
-export function buildEdgeCaseRelease(todayISO: string): { release: Release; items: WorkItem[] } {
+export function buildEdgeCaseRelease(todayISO: string): { release: Release; items: LegacyWorkItem[] } {
   // Land today inside sprint 5, a third of the way through it.
   const startISO = addDays(todayISO, -(4 * SPRINT_LEN_DAYS + 4));
 
@@ -221,6 +221,7 @@ export function buildEdgeCaseRelease(todayISO: string): { release: Release; item
     engineersRequired: c.engineersRequired,
     planningState: c.planningState ?? 'open',
     muted: c.muted ?? false,
+    targetBuild: null,
     build: c.build ?? null,
     externalUrl: edgeUrl(`EPIC-EDG-${i + 1}`),
     codeFreezeISO: c.freezeOffsetDays != null ? addDays(startISO, c.freezeOffsetDays) : null,
@@ -246,7 +247,7 @@ export function buildEdgeCaseRelease(todayISO: string): { release: Release; item
     sprintLengthDays: SPRINT_LEN_DAYS,
   };
 
-  const items: WorkItem[] = [];
+  const items: LegacyWorkItem[] = [];
   let keyN = 1;
   let typeI = 0;
 

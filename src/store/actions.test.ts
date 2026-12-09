@@ -5,10 +5,13 @@
 // singleton's load()/persist() touch localStorage, and syncRelease dispatches a
 // window CustomEvent. The async sync/push actions mock the syncClient seam.
 
+import { selReleases } from './selectors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SCHEMA_VERSION } from '../types';
-import { anItem, aSyncedItem } from '../test/factories';
-import type { WorkItem } from '../types';
+import { DEFAULT_SPRINT_COUNT, SCHEMA_VERSION } from '../types';
+import { aTeam, anItem, aSyncedItem } from '../test/factories';
+import type { Release, ReleaseConnector, Team, WorkItem } from '../types';
+import { buildSprints } from '../lib/dates';
+import { planOf } from '../lib/plan';
 import type { ConnectorItemType, MappedRelease } from '../sync/schema';
 
 // Mock the syncClient seam used by syncRelease / pushRelease. Keep the rest of
@@ -74,8 +77,29 @@ beforeEach(() => {
   vi.resetAllMocks();
   // Reset the module-level singleton to a clean, empty store. setState merges at
   // the top level, so the stable `actions` reference is preserved.
-  useStore.setState({ version: SCHEMA_VERSION, teams: [], releases: [], items: [], meta: { lastSyncISO: null } });
+  useStore.setState({ version: SCHEMA_VERSION, teams: [], items: [], builds: [], meta: { lastSyncISO: null }, awaitingSeed: null });
 });
+
+/**
+ * Put a plan straight into the store, the way the item, stream and sync actions
+ * under test meet one. No action makes a local plan any more (local is demo-only),
+ * so this is the arrangement step, not an action under test. The plan goes on the
+ * team `teamId` names when that team exists and has none; otherwise on a new team.
+ */
+function givenPlan(input: { name: string; startISO: string; teamId: string; connector?: ReleaseConnector; sprintCount?: number }): Release {
+  const existing = getState().teams.find((t) => t.id === input.teamId && t.sprints.length === 0 && !t.connector);
+  const team: Team = aTeam({
+    ...(existing ?? { id: `team_${input.name.toLowerCase().replace(/\W/g, '')}_${getState().teams.length}`, members: [] }),
+    name: input.name,
+    workStreams: [],
+    events: [],
+    // A connector plan's calendar arrives on its first sync.
+    sprints: input.connector ? [] : buildSprints(input.startISO, {}, input.sprintCount ?? DEFAULT_SPRINT_COUNT),
+    connector: input.connector ?? null,
+  });
+  useStore.setState((s) => ({ teams: existing ? s.teams.map((t) => (t.id === team.id ? team : t)) : [...s.teams, team] }));
+  return planOf(team);
+}
 
 describe('createTeam', () => {
   it('creates a team with the given name, velocity, and members', () => {
@@ -118,39 +142,62 @@ describe('updateTeam', () => {
   });
 });
 
-describe('createRelease (local)', () => {
-  it('creates a release with connector: null and a fixed sprint grid', () => {
-    const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
-    expect(r.connector).toBeNull();
-    expect(r.sprints.length).toBeGreaterThan(0);
-    // sprint dates are contiguous (each starts the day after the previous ends).
-    expect(r.sprints[0].startISO).toBe('2026-04-13');
-  });
-
-  it('respects the sprintCount parameter', () => {
-    const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, sprintCount: 3 });
-    expect(r.sprints).toHaveLength(3);
-  });
-});
-
-describe('createRelease (connector)', () => {
-  it('creates a release with no sprints (external system supplies them on sync)', () => {
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+describe('connectTeam', () => {
+  it('creates a team with the connector and an empty plan; the calendar arrives on sync', () => {
+    const r = A().connectTeam({ name: 'Orion', connector: { type: 'acme', config: {} } });
     expect(r.sprints).toEqual([]);
     expect(r.connector).toEqual({ type: 'acme', config: {} });
     expect(r.sync).toBeNull();
+    const team = getState().teams.find((t) => t.id === r.id)!;
+    expect(team).toMatchObject({ name: 'Orion', members: [], velocity: 0 });
+    expect(r.teamId).toBe(team.id);
+  });
+});
+
+describe('deleteRelease', () => {
+  it("clears the team's plan and items and keeps the team and its roster", () => {
+    const t = A().createTeam({ name: 'T', velocity: 20, members: ['Ada'] });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
+    A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'S' });
+    A().deleteRelease(r.id);
+    const team = getState().teams.find((x) => x.id === t.id)!;
+    expect(team.sprints).toEqual([]);
+    expect(team.connector).toBeNull();
+    expect(team.members.map((m) => m.name)).toEqual(['Ada']);
+    expect(team.velocity).toBe(20);
+    expect(getState().items).toEqual([]);
+    expect(selReleases(getState())).toEqual([]);
+  });
+});
+
+describe('deleteTeam', () => {
+  it('removes the team and every item on its plan, and nothing else', () => {
+    const a = givenPlan({ name: 'A', startISO: '2026-04-13', teamId: 'x' });
+    const b = givenPlan({ name: 'B', startISO: '2026-04-13', teamId: 'y' });
+    A().createItem(a.id, { workStreamId: null, sprintId: null, subject: 'A' });
+    const kept = A().createItem(b.id, { workStreamId: null, sprintId: null, subject: 'B' })!;
+    A().deleteTeam(a.id);
+    expect(getState().teams.map((t) => t.id)).toEqual([b.id]);
+    expect(getState().items.map((i) => i.id)).toEqual([kept.id]);
+  });
+});
+
+describe('createTeam', () => {
+  it('makes a bare roster: no plan, so not listed with the plans', () => {
+    const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
+    expect(t.sprints).toEqual([]);
+    expect(t.connector).toBeNull();
+    expect(selReleases(getState())).toEqual([]);
   });
 });
 
 describe('createWorkStream', () => {
   it('appends the work stream to the named release', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
     const ws = A().createWorkStream(r.id, 'API');
     expect(ws).not.toBeNull();
-    expect(getState().releases[0].workStreams.map((w) => w.name)).toEqual(['API']);
+    expect(selReleases(getState())[0].workStreams.map((w) => w.name)).toEqual(['API']);
     expect(ws!.engineersRequired).toBeNull();
   });
 
@@ -162,23 +209,23 @@ describe('createWorkStream', () => {
 describe('createEvent', () => {
   it('appends the event to the named release', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
     A().createEvent(r.id, { label: 'Code freeze', dateISO: '2026-05-01' });
-    expect(getState().releases[0].events).toMatchObject([{ label: 'Code freeze', dateISO: '2026-05-01' }]);
+    expect(selReleases(getState())[0].events).toMatchObject([{ label: 'Code freeze', dateISO: '2026-05-01' }]);
   });
 
   it('no-ops silently for an unknown release id', () => {
     expect(() => A().createEvent('nope', { label: 'X', dateISO: '2026-05-01' })).not.toThrow();
-    expect(getState().releases).toHaveLength(0);
+    expect(selReleases(getState())).toHaveLength(0);
   });
 });
 
 describe('updateSprint', () => {
   it('patches daysOff on the target sprint and leaves others untouched', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, sprintCount: 2 });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, sprintCount: 2 });
     A().updateSprint(r.id, r.sprints[0].id, { daysOff: 4 });
-    const after = getState().releases[0].sprints;
+    const after = selReleases(getState())[0].sprints;
     expect(after[0].daysOff).toBe(4);
     expect(after[1].daysOff).toBe(0);
   });
@@ -187,7 +234,7 @@ describe('updateSprint', () => {
 describe('createItem', () => {
   const setup = () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    return A().createRelease({ name: 'Orion 2.0', startISO: '2026-04-13', teamId: t.id });
+    return givenPlan({ name: 'Orion 2.0', startISO: '2026-04-13', teamId: t.id });
   };
 
   it('derives the key from the first 3 letters of the release name', () => {
@@ -198,7 +245,7 @@ describe('createItem', () => {
 
   it("falls back to prefix 'I' when the release name has no letters", () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: '2.0', startISO: '2026-04-13', teamId: t.id });
+    const r = givenPlan({ name: '2.0', startISO: '2026-04-13', teamId: t.id });
     const it = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'S' });
     expect(it!.key).toBe('I-100');
   });
@@ -236,7 +283,7 @@ describe('createItem', () => {
 describe('updateItem', () => {
   it('applies the patch to the target item and leaves others untouched', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
     const a = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'A' })!;
     const b = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'B' })!;
     A().updateItem(a.id, { points: 8, status: 'Blocked' });
@@ -268,7 +315,7 @@ describe('updateItem', () => {
 describe('syncRelease', () => {
   it("returns { ok: false, reason: 'no-connector' } for a local release", async () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
     const out = await A().syncRelease(r.id);
     expect(out).toMatchObject({ ok: false, reason: 'no-connector' });
   });
@@ -276,7 +323,7 @@ describe('syncRelease', () => {
   it('applies the mapped payload and marks the release synced on success', async () => {
     client.listConnectors.mockResolvedValue([acmeMeta()]);
     client.sync.mockResolvedValue(mappedRelease());
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
     const out = await A().syncRelease(r.id);
 
@@ -284,9 +331,9 @@ describe('syncRelease', () => {
     expect(client.sync).toHaveBeenCalledOnce();
     const after = getState();
     expect(after.meta.lastSyncISO).not.toBeNull();
-    expect(after.releases[0].sync?.state).toBe('ok');
+    expect(selReleases(after)[0].sync?.state).toBe('ok');
     // applySync upserted the mapped work stream + item.
-    expect(after.releases[0].workStreams.map((w) => w.externalId)).toContain('EPIC-A');
+    expect(selReleases(after)[0].workStreams.map((w) => w.externalId)).toContain('EPIC-A');
     expect(after.items.map((i) => i.externalId)).toContain('EXT-1');
   });
 
@@ -294,11 +341,11 @@ describe('syncRelease', () => {
     const streamFields = [{ key: 'track', label: 'Track', kind: 'enum' as const, filterable: true, options: [{ value: 'product', label: 'Product' }] }];
     client.listConnectors.mockResolvedValue([acmeMeta({ workStreamFields: streamFields })]);
     client.sync.mockResolvedValue(mappedRelease());
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
     await A().syncRelease(r.id);
 
-    const catalog = getState().releases[0].catalog;
+    const catalog = selReleases(getState())[0].catalog;
     expect(catalog?.itemTypes).toEqual([STORY_TYPE]);
     expect(catalog?.statuses).toEqual([]);
     expect(catalog?.workStreamFields).toEqual(streamFields);
@@ -307,19 +354,19 @@ describe('syncRelease', () => {
   it("returns { ok: false, reason: 'error' } and records the error when sync throws", async () => {
     client.listConnectors.mockResolvedValue([acmeMeta()]);
     client.sync.mockRejectedValue(new Error('boom'));
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
     const out = await A().syncRelease(r.id);
 
     expect(out).toMatchObject({ ok: false, reason: 'error', message: 'boom' });
-    expect(getState().releases[0].sync?.state).toBe('error');
+    expect(selReleases(getState())[0].sync?.state).toBe('error');
   });
 });
 
 describe('revertItem', () => {
   it('restores dirty fields — including attributes — to the synced baseline', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
     const it1 = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'S', points: 8 })!;
     A().updateItem(it1.id, {
       externalId: 'EXT-1',
@@ -338,13 +385,13 @@ describe('revertItem', () => {
 
   it('restores a dirty status through the release status vocabulary', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
     // Seed the release's vocabulary snapshot (normally written by syncRelease).
     useStore.setState({
-      releases: getState().releases.map((rel) =>
-        rel.id === r.id
-          ? { ...rel, catalog: { itemTypes: [], statuses: [{ id: 'in_progress', label: 'Doing', category: 'In Progress' as const }], workStreamFields: [] } }
-          : rel,
+      teams: getState().teams.map((t) =>
+        t.id === r.id
+          ? { ...t, catalog: { itemTypes: [], statuses: [{ id: 'in_progress', label: 'Doing', category: 'In Progress' as const }], workStreamFields: [] } }
+          : t,
       ),
     });
     const it1 = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'S' })!;
@@ -366,7 +413,7 @@ describe('revertItem', () => {
 
   it('restores a dirty sprint to the baseline', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
     // A connector release has no sprints until it syncs; revert copies the baseline
     // value across without resolving it, so a bare id is enough here.
     const it1 = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'S' })!;
@@ -389,7 +436,7 @@ describe('revertItem', () => {
   // to the push review.
   it('leaves a field with no baseline dirty, and reverts the rest', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
     const it1 = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'S', points: 8 })!;
     A().updateItem(it1.id, {
       externalId: 'EXT-1',
@@ -410,7 +457,7 @@ describe('revertItem', () => {
 describe('pushRelease', () => {
   // Create a connector release with one synced, points-dirty item.
   const setupDirty = (over: { dirtyFields?: string[]; itemType?: { id: string; label: string } } = {}) => {
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
     const it = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'S', points: 13 })!;
     A().updateItem(it.id, {
       externalId: 'EXT-1',
@@ -423,13 +470,13 @@ describe('pushRelease', () => {
 
   it("returns { ok: false, reason: 'no-connector' } for a local release", async () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
     expect(await A().pushRelease(r.id)).toMatchObject({ ok: false, reason: 'no-connector' });
   });
 
   it("returns 'nothing-to-push' when no synced dirty items exist", async () => {
     client.listConnectors.mockResolvedValue([acmeMeta()]);
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
     A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'clean' });
     expect(await A().pushRelease(r.id)).toMatchObject({ ok: false, reason: 'nothing-to-push' });
     expect(client.push).not.toHaveBeenCalled();
@@ -447,7 +494,7 @@ describe('pushRelease', () => {
     };
     client.listConnectors.mockResolvedValue([acmeMeta({ itemTypes: [sprintOnly] })]);
     setupDirty({ dirtyFields: ['points'], itemType: { id: 'acme_story', label: 'Story' } });
-    expect(await A().pushRelease(getState().releases[0].id)).toMatchObject({ ok: false, reason: 'nothing-to-push' });
+    expect(await A().pushRelease(selReleases(getState())[0].id)).toMatchObject({ ok: false, reason: 'nothing-to-push' });
     expect(client.push).not.toHaveBeenCalled();
   });
 
@@ -456,14 +503,14 @@ describe('pushRelease', () => {
     client.push.mockResolvedValue({ pushed: 1, failed: 0, errors: [] });
     const { itemId } = setupDirty();
 
-    const out = await A().pushRelease(getState().releases[0].id);
+    const out = await A().pushRelease(selReleases(getState())[0].id);
 
     expect(out.ok).toBe(true);
     expect(client.push).toHaveBeenCalledOnce();
     const pushed = getState().items.find((i) => i.id === itemId)!;
     expect(pushed.dirtyFields).toEqual([]);
     expect(pushed.syncedValues).toEqual({ points: 13, sprint: null });
-    expect(getState().releases[0].sync?.state).toBe('ok');
+    expect(selReleases(getState())[0].sync?.state).toBe('ok');
   });
 
   // A push is not all-or-nothing. These pin the two halves the old string[] shape
@@ -478,7 +525,7 @@ describe('pushRelease', () => {
     });
     const { itemId } = setupDirty();
 
-    const out = await A().pushRelease(getState().releases[0].id);
+    const out = await A().pushRelease(selReleases(getState())[0].id);
 
     // Nothing landed at all, so this one is an outright failure — but it carries
     // the attribution rather than a joined string.
@@ -495,7 +542,7 @@ describe('pushRelease', () => {
     // item in the batch, so a partial failure marked unlanded edits clean and the
     // user silently lost them.
     client.listConnectors.mockResolvedValue([acmeMeta()]);
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
     const good = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'lands', points: 8 })!;
     const bad = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'rejected', points: 13 })!;
     A().updateItem(good.id, { externalId: 'EXT-OK', dirtyFields: ['points'], syncedValues: { points: 1, sprint: null } });
@@ -537,10 +584,10 @@ describe('pushRelease', () => {
     client.push.mockRejectedValue(new Error('network down'));
     const { itemId } = setupDirty();
 
-    const out = await A().pushRelease(getState().releases[0].id);
+    const out = await A().pushRelease(selReleases(getState())[0].id);
 
     expect(out).toMatchObject({ ok: false, reason: 'error', message: 'network down' });
-    expect(getState().releases[0].sync?.state).toBe('error');
+    expect(selReleases(getState())[0].sync?.state).toBe('error');
     // dirtyFields are left intact for retry.
     expect(getState().items.find((i) => i.id === itemId)?.dirtyFields).toEqual(['points']);
   });
@@ -573,7 +620,7 @@ const draft = (over: Record<string, unknown> = {}) => ({
 
 describe('createConnectorItem (queue for push)', () => {
   const connectorRelease = () =>
-    A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
   it('creates a local pendingCreate item without hitting the network', () => {
     const r = connectorRelease();
@@ -594,7 +641,7 @@ describe('createConnectorItem (queue for push)', () => {
 
   it('returns null for a local (non-connector) release', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Local', startISO: '2026-04-13', teamId: t.id });
+    const r = givenPlan({ name: 'Local', startISO: '2026-04-13', teamId: t.id });
     expect(A().createConnectorItem(r.id, draft())).toBeNull();
   });
 
@@ -613,22 +660,22 @@ describe('createConnectorItem (queue for push)', () => {
 
 describe('setAutoSync', () => {
   it('sets and clears the release auto-sync cadence', () => {
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
     A().setAutoSync(r.id, 30);
-    expect(getState().releases[0].autoSyncMinutes).toBe(30);
+    expect(selReleases(getState())[0].autoSyncMinutes).toBe(30);
     A().setAutoSync(r.id, 0); // 0 turns it off
-    expect(getState().releases[0].autoSyncMinutes).toBeNull();
+    expect(selReleases(getState())[0].autoSyncMinutes).toBeNull();
     A().setAutoSync(r.id, 60);
-    expect(getState().releases[0].autoSyncMinutes).toBe(60);
+    expect(selReleases(getState())[0].autoSyncMinutes).toBe(60);
     A().setAutoSync(r.id, null);
-    expect(getState().releases[0].autoSyncMinutes).toBeNull();
+    expect(selReleases(getState())[0].autoSyncMinutes).toBeNull();
   });
 });
 
 describe('forgetItem', () => {
   const releaseWithTwo = () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
-    const r = A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, connector: { type: 'acme', config: {} } });
     const keep = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'keep' })!;
     const drop = A().createItem(r.id, { workStreamId: null, sprintId: null, subject: 'drop' })!;
     return { r, keep, drop };
@@ -669,7 +716,7 @@ describe('forgetItem', () => {
 
 describe('pushRelease (flush queued creates)', () => {
   const connectorRelease = () =>
-    A().createRelease({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+    givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
   const createdMapped = (over: Record<string, unknown> = {}) => ({
     externalId: 'EXT-900', extWorkStreamId: null, extSprintId: null, extAssigneeId: null,
@@ -734,7 +781,7 @@ describe('pushRelease (flush queued creates)', () => {
     const items = getState().items;
     expect(items).toHaveLength(1);
     expect(items[0].pendingCreate).toBe(true); // still queued for retry
-    expect(getState().releases[0].sync?.state).toBe('error');
+    expect(selReleases(getState())[0].sync?.state).toBe('error');
   });
 });
 

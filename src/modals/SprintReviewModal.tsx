@@ -48,7 +48,7 @@ export function SprintReviewModal({ releaseId, sprintId, onClose }: { releaseId:
 
   const readout = reviewReadout(review, today);
   const caveats = readingCaveats(sp, today);
-  const live = new Map(allItems.filter((i) => i.releaseId === releaseId).map((i) => [i.id, i]));
+  const live = new Map(allItems.filter((i) => i.teamId === releaseId).map((i) => [i.id, i]));
   const { pts, final } = review;
 
   const lists: { label: string; items: SprintReadingItem[] }[] = [

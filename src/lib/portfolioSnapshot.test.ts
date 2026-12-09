@@ -1,3 +1,4 @@
+import { selReleases } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { buildPortfolio, buildPortfolioUrl, decodePortfolio, encodePortfolio } from './portfolioSnapshot';
 import { buildSnapshot, decodeSnapshot, encodeSnapshot } from './releaseSnapshot';
@@ -33,8 +34,8 @@ describe('portfolio link', () => {
   it('is never mistaken for a release summary, or the reverse', async () => {
     const s = state();
     const p = await encodePortfolio(buildPortfolio(portfolio(s), { title: 'All teams' }));
-    const r = s.releases[0];
-    const snap = await encodeSnapshot(buildSnapshot(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.releaseId === r.id)));
+    const r = selReleases(s)[0];
+    const snap = await encodeSnapshot(buildSnapshot(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.teamId === r.id)));
     expect(await decodeSnapshot(p)).toBeNull();
     expect(await decodePortfolio(snap)).toBeNull();
   });

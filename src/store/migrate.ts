@@ -13,15 +13,18 @@ import {
   SCHEMA_VERSION,
   SPRINT_LEN_DAYS,
   type AppState,
+  type LegacyAppState,
+  type LegacyWorkItem,
   type ReleaseCatalog,
   type Sprint,
-  type WorkItem,
+  type Team,
   type WorkStream,
 } from '../types';
 import { dOf, todayISO, uid } from '../lib/dates';
 import { sprintVel } from '../lib/derive';
 import { buildSprintReading, isUnderway, sameReading } from '../lib/sprintReadings';
 import { blockedSinceFromReadings } from '../lib/sprintHistory';
+import { planOf } from '../lib/plan';
 
 /**
  * Read a field an older schema version carried but the current type no longer
@@ -46,9 +49,13 @@ export type PersistedState = { version: number } & Record<string, unknown>;
 /** Migrate a persisted state forward to the current SCHEMA_VERSION. Returns null
  *  if the stored shape is too old or unknown to upgrade safely. */
 export function migrate(persisted: PersistedState): AppState | null {
-  // Steps below read through the current types plus legacy(); the input is only
-  // loosely typed at the boundary because that is where the uncertainty is.
-  let s = persisted as unknown as AppState;
+  // A store already at v34 or later is not a legacy shape; every step below is.
+  if (persisted.version >= 34) return persisted.version === SCHEMA_VERSION ? (persisted as unknown as AppState) : null;
+
+  // Steps through v33 read the release-scoped shape (LegacyAppState) plus legacy();
+  // the input is only loosely typed at the boundary because that is where the
+  // uncertainty is.
+  let s = persisted as unknown as LegacyAppState;
 
   // v1 → v2: connector sync. Releases gain `connector`/`sync` (default null).
   if (s.version === 1) {
@@ -63,7 +70,7 @@ export function migrate(persisted: PersistedState): AppState | null {
   // sprints by `sprintId` (was `sprintN`, with 0 meaning backlog → null).
   if (s.version === 2) {
     type SprintV2 = Omit<Sprint, 'id'> & { n: number };
-    type ItemV2 = Omit<WorkItem, 'sprintId'> & { sprintN: number };
+    type ItemV2 = Omit<LegacyWorkItem, 'sprintId'> & { sprintN: number };
 
     const releaseSprintMap = new Map<string, Map<number, string>>();
     const releases = s.releases.map((r) => {
@@ -81,7 +88,7 @@ export function migrate(persisted: PersistedState): AppState | null {
       const { sprintN, ...rest } = raw as unknown as ItemV2;
       const nToId = releaseSprintMap.get(rest.releaseId);
       const sprintId = sprintN === 0 ? null : (nToId?.get(sprintN) ?? null);
-      return { ...rest, sprintId } as WorkItem;
+      return { ...rest, sprintId } as LegacyWorkItem;
     });
     s = { ...s, version: 3, releases, items };
   }
@@ -134,7 +141,7 @@ export function migrate(persisted: PersistedState): AppState | null {
         ...t,
         members: t.members.map((m) => ({ ...m, nonContributing: legacy<boolean>(m, 'nonContributing') ?? false })),
       })),
-      items: s.items.map((it) => ({ ...it, itemType: legacy<WorkItem['itemType']>(it, 'itemType') ?? null })),
+      items: s.items.map((it) => ({ ...it, itemType: legacy<LegacyWorkItem['itemType']>(it, 'itemType') ?? null })),
     };
   }
 
@@ -175,7 +182,7 @@ export function migrate(persisted: PersistedState): AppState | null {
       items: s.items.map((it) => ({
         ...it,
         syncedValues:
-          legacy<WorkItem['syncedValues']>(it, 'syncedValues') ??
+          legacy<LegacyWorkItem['syncedValues']>(it, 'syncedValues') ??
           (it.externalId != null ? { points: it.points, sprintId: it.sprintId } : null),
       })),
     };
@@ -429,7 +436,7 @@ export function migrate(persisted: PersistedState): AppState | null {
         const { sprintId, ...rest } = sv as Record<string, unknown> & { sprintId: string | null };
         // A correct 'sprint' already present wins — never clobber a good baseline
         // with the stale twin.
-        return { ...it, syncedValues: { ...rest, sprint: 'sprint' in sv ? sv.sprint : sprintId } as WorkItem['syncedValues'] };
+        return { ...it, syncedValues: { ...rest, sprint: 'sprint' in sv ? sv.sprint : sprintId } as LegacyWorkItem['syncedValues'] };
       }),
     };
   }
@@ -494,7 +501,32 @@ export function migrate(persisted: PersistedState): AppState | null {
     };
   }
 
-  return s.version === SCHEMA_VERSION ? s : null;
+  // v33 → v34: the team owns the plan (docs/team-timeline.md). Not a reshaping this
+  // step can finish on its own: a team with several releases keeps ONE of them, and
+  // which one is the user's call. So the whole release-scoped store is parked intact
+  // under `awaitingSeed` — streams gaining `targetBuild` (null; nothing has supplied
+  // one) so the parked releases read as current-type views — and the live slices
+  // start empty. store/seedChoice.ts finishes the move once a choice is made
+  // (automatically, when there is nothing to choose).
+  if (s.version === 33) {
+    return {
+      version: 34,
+      teams: [],
+      items: [],
+      builds: [],
+      meta: { lastSyncISO: s.meta?.lastSyncISO ?? null },
+      awaitingSeed: {
+        teams: s.teams,
+        releases: s.releases.map((r) => ({
+          ...r,
+          workStreams: r.workStreams.map((ws) => ({ ...ws, targetBuild: null })),
+        })),
+        items: s.items,
+      },
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -508,10 +540,9 @@ export function migrate(persisted: PersistedState): AppState | null {
  */
 export function stampStartedSprints(state: AppState, today: string = todayISO()): AppState {
   let changed = false;
-  const releases = state.releases.map((r) => {
-    const team = state.teams.find((t) => t.id === r.teamId);
+  const teams = state.teams.map((team) => {
     let touched = false;
-    const sprints = r.sprints.map((sp) => {
+    const sprints = team.sprints.map((sp) => {
       // Freeze a started sprint only once there's a real baseline to freeze. A 0 (or
       // null) is treated as unstamped, so a sprint that began while the team velocity
       // was still unset (0 — the connector default) isn't trapped at 0: the next load
@@ -525,11 +556,11 @@ export function stampStartedSprints(state: AppState, today: string = todayISO())
       }
       return sp;
     });
-    if (!touched) return r;
+    if (!touched) return team;
     changed = true;
-    return { ...r, sprints };
+    return { ...team, sprints };
   });
-  return changed ? { ...state, releases } : state;
+  return changed ? { ...state, teams } : state;
 }
 
 /**
@@ -552,25 +583,25 @@ export function stampStartedSprints(state: AppState, today: string = todayISO())
  */
 export function stampSprintReadings(state: AppState, today: string = todayISO()): AppState {
   let changed = false;
-  const releases = state.releases.map((r) => {
-    if (!r.sprints.some((sp) => isUnderway(sp, today))) return r;
-    const team = state.teams.find((t) => t.id === r.teamId);
-    const items = state.items.filter((i) => i.releaseId === r.id);
+  const teams = state.teams.map((team) => {
+    if (!team.sprints.some((sp) => isUnderway(sp, today))) return team;
+    const plan = planOf(team, today);
+    const items = state.items.filter((i) => i.teamId === team.id);
     let touched = false;
-    const sprints = r.sprints.map((sp) => {
+    const sprints = team.sprints.map((sp) => {
       if (!isUnderway(sp, today)) return sp;
-      const now = buildSprintReading(r, team, sp, items, today);
+      const now = buildSprintReading(plan, team, sp, items, today);
       const keepOpening = sp.opening && (sp.opening.dateISO !== today || sameReading(sp.opening, now));
       const keepClosing = sp.closing && sp.closing.dateISO === today && sameReading(sp.closing, now);
       if (keepOpening && keepClosing) return sp;
       touched = true;
       return { ...sp, opening: keepOpening ? sp.opening : now, closing: keepClosing ? sp.closing : now };
     });
-    if (!touched) return r;
+    if (!touched) return team;
     changed = true;
-    return { ...r, sprints };
+    return { ...team, sprints } satisfies Team;
   });
-  return changed ? { ...state, releases } : state;
+  return changed ? { ...state, teams } : state;
 }
 
 /**

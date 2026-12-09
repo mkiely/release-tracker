@@ -699,7 +699,7 @@ export function MetricsModal({ releaseId, section, onClose }: { releaseId: strin
     );
   }
 
-  const items = allItems.filter((i) => i.releaseId === releaseId);
+  const items = allItems.filter((i) => i.teamId === releaseId);
   const warn = sectionWarnings(r, team, items);
   const options: { value: MetricsSection; label: string; icon: ReactNode; title: string; warn: boolean }[] = [
     { value: 'velocity', label: 'Velocity', icon: warn.velocity ? Icon.alert : Icon.sprint, warn: warn.velocity, title: 'Delivered vs. planned across elapsed sprints' },

@@ -58,7 +58,7 @@ export const segmentPct = (s: StreamSegment): number =>
  * there, and its bar simply renders unfilled.
  */
 export function segmentsOfItems(
-  items: readonly WorkItem[],
+  items: readonly Pick<WorkItem, 'sprintId' | 'points' | 'status'>[],
   sprintIndexById: ReadonlyMap<string, number>,
 ): StreamSegment[] {
   // Points per occupied sprint index. A sprint is "occupied" by presence of an item,

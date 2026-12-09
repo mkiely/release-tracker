@@ -40,12 +40,12 @@ function ReleaseCard({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 0 auto' }}>
           <span style={{ fontSize: 'var(--rt-fs-sm)', fontWeight: 'var(--rt-fw-bold)', color: 'var(--rt-t2)' }}>{Math.round(doneRatio * 100)}%</span>
-          <IconButton icon={Icon.trash} title="Delete release" onClick={onDelete} className="t3" />
+          <IconButton icon={Icon.trash} title="Clear plan" onClick={onDelete} className="t3" />
         </div>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--rt-t3)', fontSize: 'var(--rt-fs-base)', whiteSpace: 'nowrap' }}>
         {Icon.team}
-        <span>{team ? team.name : '—'}</span>
+        <span>{team ? `${team.members.length} ${team.members.length === 1 ? 'member' : 'members'}` : '—'}</span>
         {connLabel && (
           <span className="tag" style={{ marginLeft: 'auto', flex: '0 0 auto' }}>
             {connLabel}
@@ -71,36 +71,27 @@ function ReleaseCard({
   );
 }
 
-/** The releases index: a create-release form and a card per release. The entry
- *  point, so it's also where a first-run user meets the app. */
+/** The home screen: a connect-a-team form and a card per team plan. The entry
+ *  point, so it's also where a first-run user meets the app. A plan only starts
+ *  from a connector; without one, the demo data is the whole app. */
 export function HomeView({
   releases,
-  teams,
   name,
-  start,
-  teamId,
   connectors,
   connType,
   meta,
   config,
-  sprintCount,
-  sprintWeeks,
   canCreate,
   isDev,
   onSetName,
-  onSetStart,
-  onSetTeamId,
   onSetConnType,
   onSetConfig,
-  onSetSprintCount,
-  onSetSprintWeeks,
   onCreate,
   onLoadDemo,
   onDeleteRelease,
   onNavigateToRelease,
   onNavigateToTeams,
   onNavigateToPortfolio,
-  onNewTeam,
 }: HomeViewProps) {
   return (
     <div className="screen">
@@ -136,72 +127,36 @@ export function HomeView({
       >
         <div style={{ width: 440, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22 }}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 'var(--rt-fs-display)', fontWeight: 'var(--rt-fw-heading)', letterSpacing: '-0.02em' }}>New release</div>
-            <div style={{ fontSize: 'var(--rt-fs-md)', color: 'var(--rt-t3)', marginTop: 5 }}>Start tracking a release cycle.</div>
+            <div style={{ fontSize: 'var(--rt-fs-display)', fontWeight: 'var(--rt-fw-heading)', letterSpacing: '-0.02em' }}>Connect a team</div>
+            <div style={{ fontSize: 'var(--rt-fs-md)', color: 'var(--rt-t3)', marginTop: 5 }}>Its sprints, work streams and roster come from the connector.</div>
           </div>
           <div className="card" style={{ width: '100%', padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <PField label="Release name">
-              <PInput
-                value={name}
-                placeholder="e.g. Orion 2.0"
-                onChange={(e) => onSetName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && canCreate) onCreate();
-                }}
-              />
-            </PField>
-            <PField label="Start date">
-              <PInput type="date" value={start} onChange={(e) => onSetStart(e.target.value)} />
-            </PField>
-            {!meta && (
-              <div style={{ display: 'flex', gap: 12 }}>
-                <PField label="Number of sprints" style={{ flex: 1 }}>
+            {connectors.length === 0 ? (
+              <EmptyState>
+                No connector is available. Start the sync service to connect a team.
+              </EmptyState>
+            ) : (
+              <>
+                <PField label="Team name">
                   <PInput
-                    type="number"
-                    value={sprintCount}
-                    min={1}
-                    max={26}
-                    step={1}
-                    onChange={(e) =>
-                      onSetSprintCount(Math.max(1, Math.min(26, parseInt(e.target.value, 10) || sprintCount)))
-                    }
+                    value={name}
+                    placeholder="e.g. Platform Core"
+                    onChange={(e) => onSetName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && canCreate) onCreate();
+                    }}
                   />
                 </PField>
-                <PField label="Sprint length" style={{ flex: 1 }}>
-                  <PSelect value={sprintWeeks} onChange={(e) => onSetSprintWeeks(parseInt(e.target.value, 10))}>
-                    <option value={1}>1 week</option>
-                    <option value={2}>2 weeks</option>
-                    <option value={3}>3 weeks</option>
-                    <option value={4}>4 weeks</option>
+                <PField label="Connector" hint="where the team's work lives">
+                  <PSelect value={connType} onChange={(e) => onSetConnType(e.target.value)}>
+                    {connectors.map((c) => (
+                      <option key={c.type} value={c.type}>
+                        {c.label}
+                      </option>
+                    ))}
                   </PSelect>
                 </PField>
-              </div>
-            )}
-            <PField label="Team" hint={meta ? 'optional — team arrives from connector on first sync' : undefined}>
-              <div style={{ display: 'flex', gap: 9 }}>
-                <PSelect value={teamId} onChange={(e) => onSetTeamId(e.target.value)} style={{ flex: 1 }}>
-                  {!meta && teams.length === 0 && <option value="">No teams yet</option>}
-                  {meta && <option value="">From connector</option>}
-                  {teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </PSelect>
-                <IconButton icon={Icon.plus} title="New team" onClick={onNewTeam} style={{ minHeight: 46, width: 46 }} />
-              </div>
-            </PField>
-            {connectors.length > 0 && (
-              <PField label="Connector" hint="pull work from an external system">
-                <PSelect value={connType} onChange={(e) => onSetConnType(e.target.value)}>
-                  <option value="">Local (no sync)</option>
-                  {connectors.map((c) => (
-                    <option key={c.type} value={c.type}>
-                      {c.label}
-                    </option>
-                  ))}
-                </PSelect>
-              </PField>
+              </>
             )}
             {meta && (
               <div
@@ -239,17 +194,19 @@ export function HomeView({
                 ))}
               </div>
             )}
-            <PButton onClick={onCreate} disabled={!canCreate} style={{ justifyContent: 'center', marginTop: 4 }}>
-              Create release
-            </PButton>
+            {connectors.length > 0 && (
+              <PButton onClick={onCreate} disabled={!canCreate} style={{ justifyContent: 'center', marginTop: 4 }}>
+                Connect team
+              </PButton>
+            )}
           </div>
         </div>
         <div style={{ width: '100%', maxWidth: 920 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-            <span className="tag">Your releases · {releases.length}</span>
+            <span className="tag">Your teams · {releases.length}</span>
           </div>
           {releases.length === 0 ? (
-            <EmptyState style={{ padding: 30 }}>No releases yet — create one above.</EmptyState>
+            <EmptyState style={{ padding: 30 }}>No teams yet — connect one above.</EmptyState>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
               {releases.map((d) => (

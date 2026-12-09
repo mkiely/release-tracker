@@ -1,3 +1,4 @@
+import { selReleases } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { portfolio, releaseDigest } from './portfolio';
 import { seed } from './seed';
@@ -9,12 +10,12 @@ describe('releaseDigest — agrees with the release screens', () => {
   const today = todayISO();
   const s = stampSprints(seed(), today);
   const digestOf = (id: string) => {
-    const r = s.releases.find((x) => x.id === id)!;
-    return releaseDigest(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.releaseId === id), today);
+    const r = selReleases(s).find((x) => x.id === id)!;
+    return releaseDigest(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.teamId === id), today);
   };
 
   it('Nexus: the figures the History, Whole release and Capacity tabs show', () => {
-    const d = digestOf('rel_nexus');
+    const d = digestOf('team_integrations');
     expect(d.grownPts).toBe(8);
     expect(d.everDeclared).toBe(true);
     expect(d.chronic).toBe(1);
@@ -27,7 +28,7 @@ describe('releaseDigest — agrees with the release screens', () => {
   });
 
   it('commitment: last observed sprint and a points-weighted mean', () => {
-    const d = digestOf('rel_nexus');
+    const d = digestOf('team_integrations');
     expect(d.commitment).toMatchObject({ lastSprint: 'Integration & Testing', lastPct: 87, observed: 5 });
     // (39 + 50 + 46 + 39 + 34) kept of (39 + 50 + 46 + 44 + 39) committed.
     expect(d.commitment.meanPct).toBe(Math.round((208 / 218) * 100));
@@ -49,18 +50,23 @@ describe('releaseDigest — agrees with the release screens', () => {
 });
 
 describe('portfolio', () => {
-  const live = (id: string, teamId: string, end: string) =>
-    aRelease({ id, name: id, teamId, sprints: [aSprint({ id: `${id}_sp`, startISO: '2026-04-13', endISO: end })] });
+  // One plan per team now (schema v34): each team's own calendar, digested once.
+  const plan = (id: string, name: string, end: string) =>
+    aTeam({ id, name, sprints: [aSprint({ id: `${id}_sp`, startISO: '2026-04-13', endISO: end })] });
   const state = () =>
     aState({
-      teams: [aTeam({ id: 'tA', name: 'Alpha' }), aTeam({ id: 'tB', name: 'Beta' })],
-      releases: [live('b1', 'tB', '2026-06-30'), live('a2', 'tA', '2026-07-31'), live('a1', 'tA', '2026-06-15'), live('aOld', 'tA', '2026-03-01')],
+      teams: [
+        plan('tA', 'Alpha', '2026-06-15'),
+        plan('tB', 'Beta', '2026-06-30'),
+        // A roster made on the Teams screen and never connected: nothing to digest.
+        aTeam({ id: 'tC', name: 'Gamma', sprints: [], workStreams: [] }),
+      ],
     });
 
-  it("groups by team in the store's order; live releases soonest-ending first, finished last", () => {
+  it("lists each team with a plan once, in the store's order, leaving bare rosters out", () => {
     const p = portfolio(state(), '2026-05-01');
     expect(p.map((g) => g.teamName)).toEqual(['Alpha', 'Beta']);
-    expect(p[0].releases.map((d) => d.name)).toEqual(['a1', 'a2', 'aOld']);
+    expect(p.map((g) => g.releases.map((d) => d.name))).toEqual([['Alpha'], ['Beta']]);
   });
 
   it('narrows to one team', () => {

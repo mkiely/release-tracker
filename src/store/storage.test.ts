@@ -5,8 +5,9 @@
 // localStorage — covering the full round-trip: serialize → store → parse →
 // version-check → migrate → return, plus the corrupt-data and quota catch paths.
 
+import { selReleases } from './selectors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LS_KEY, load, persist, stampSprints, stampStartedSprints } from './store';
+import { LEGACY_V33_KEY, LS_KEY, load, persist, stampSprints, stampStartedSprints } from './store';
 import { localSavedAt } from './local';
 import { seed } from '../lib/seed';
 import { aMember, aRelease, aSprint, aState, aTeam } from '../test/factories';
@@ -31,7 +32,7 @@ describe('persist', () => {
 
   it('overwrites any previous value at the key', () => {
     persist(seed());
-    const next: AppState = { version: SCHEMA_VERSION, teams: [], releases: [], items: [], meta: { lastSyncISO: '2026-06-07' } };
+    const next: AppState = { version: SCHEMA_VERSION, teams: [], items: [], builds: [], meta: { lastSyncISO: '2026-06-07' } };
     persist(next);
     expect(JSON.parse(localStorage.getItem(LS_KEY)!)).toEqual(next);
   });
@@ -68,18 +69,18 @@ describe('load', () => {
     const loaded = load();
     expect(loaded.version).toBe(SCHEMA_VERSION);
     // Seed populates demo content, so this is not an empty store.
-    expect(loaded.releases.length).toBeGreaterThan(0);
+    expect(selReleases(loaded).length).toBeGreaterThan(0);
   });
 
   it('returns seed data when the stored JSON is corrupt', () => {
     localStorage.setItem(LS_KEY, '{ not valid json ]');
     const loaded = load();
     expect(loaded.version).toBe(SCHEMA_VERSION);
-    expect(loaded.releases.length).toBeGreaterThan(0);
+    expect(selReleases(loaded).length).toBeGreaterThan(0);
   });
 
   it('returns a current-version payload as-is (no migration)', () => {
-    const current: AppState = { version: SCHEMA_VERSION, teams: [], releases: [], items: [], meta: { lastSyncISO: null } };
+    const current: AppState = { version: SCHEMA_VERSION, teams: [], items: [], builds: [], meta: { lastSyncISO: null } };
     localStorage.setItem(LS_KEY, JSON.stringify(current));
     expect(load()).toEqual(current);
   });
@@ -96,10 +97,33 @@ describe('load', () => {
     localStorage.setItem(LS_KEY, JSON.stringify(v1));
     const loaded = load();
     expect(loaded.version).toBe(SCHEMA_VERSION);
-    expect(loaded.releases[0].connector).toBeNull();
-    expect(loaded.releases[0].sync).toBeNull();
-    // The original release identity survives the migration (not reseeded).
-    expect(loaded.releases[0].id).toBe('r1');
+    expect(loaded.teams[0].connector).toBeNull();
+    expect(loaded.teams[0].sync).toBeNull();
+    // Not reseeded: the release had no team, so it became one of its own (one
+    // release, nothing to choose), and its old id redirects there.
+    expect(loaded.teams.map((t) => t.name)).toEqual(['Orion 2.0']);
+    expect(loaded.meta.releaseRedirects).toEqual({ r1: loaded.teams[0].id });
+    expect(loaded.awaitingSeed).toBeFalsy();
+    // The pre-team payload is kept as it was.
+    expect(JSON.parse(localStorage.getItem(LEGACY_V33_KEY)!)).toEqual(v1);
+  });
+
+  it('parks a team with several releases until the seed is chosen', () => {
+    const rel = (id: string, start: string) => ({
+      id, name: id, startISO: start, teamId: 't1', workStreams: [], events: [], externalId: null,
+      sprints: [{ id: `${id}_sp`, name: 'S1', startISO: start, endISO: start, daysOff: 0, externalId: null }],
+    });
+    const v1 = {
+      version: 1,
+      teams: [{ id: 't1', name: 'Core', velocity: 30, members: [] }],
+      releases: [rel('old', '2026-01-05'), rel('new', '2026-04-13')],
+      items: [],
+      meta: { lastSyncISO: null },
+    };
+    localStorage.setItem(LS_KEY, JSON.stringify(v1));
+    const loaded = load();
+    expect(loaded.teams).toEqual([]);
+    expect(loaded.awaitingSeed?.releases.map((r) => r.id)).toEqual(['old', 'new']);
   });
 
   it('falls back to seed when the stored version is unknown/unmigratable', () => {
@@ -109,7 +133,7 @@ describe('load', () => {
     expect(loaded.version).toBe(SCHEMA_VERSION);
     // Did not adopt the unmigratable payload (which had no releases by design);
     // seed restores demo content instead.
-    expect(loaded.releases.length).toBeGreaterThan(0);
+    expect(selReleases(loaded).length).toBeGreaterThan(0);
   });
 
   it('removes the deprecated on-build lens key (replaced by ephemeral stream facets)', () => {
@@ -165,16 +189,16 @@ describe('stampStartedSprints', () => {
 
   it('does not freeze a started sprint while the team velocity is unset (0)', () => {
     const out = stampStartedSprints(stateWith(0, null), today);
-    expect(out.releases[0].sprints[0].plannedVelocity).toBeNull(); // stays unstamped, not trapped at 0
+    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBeNull(); // stays unstamped, not trapped at 0
   });
 
   it('freezes a started sprint once a real velocity exists', () => {
     const out = stampStartedSprints(stateWith(40, null), today);
-    expect(out.releases[0].sprints[0].plannedVelocity).toBe(40);
+    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBe(40);
   });
 
   it('re-stamps a stale 0 baseline with the now-set velocity', () => {
     const out = stampStartedSprints(stateWith(40, 0), today);
-    expect(out.releases[0].sprints[0].plannedVelocity).toBe(40); // 0 treated as unstamped
+    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBe(40); // 0 treated as unstamped
   });
 });

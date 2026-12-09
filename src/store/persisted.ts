@@ -128,6 +128,10 @@ export interface KeyedPrefs<T> {
   set(scope: string, value: T | undefined): void;
   /** Every stored entry, for a caller that applies them all at once. */
   all(): Record<string, T>;
+  /** Move the entry for `from` — and every `from:<suffix>` sub-scope, the way a
+   *  screen keys its variants — to the same scopes under `to`. Used when the entity
+   *  a scope names is replaced (a release becoming its team's plan). */
+  rename(from: string, to: string): void;
 }
 
 /**
@@ -161,5 +165,16 @@ export function createKeyedPrefs<T>(key: string): KeyedPrefs<T> {
       writeLocal(key, JSON.stringify(s));
     },
     all: load,
+    rename(from, to) {
+      const s = load();
+      let moved = false;
+      for (const scope of Object.keys(s)) {
+        if (scope !== from && !scope.startsWith(`${from}:`)) continue;
+        s[to + scope.slice(from.length)] = s[scope];
+        delete s[scope];
+        moved = true;
+      }
+      if (moved) writeLocal(key, JSON.stringify(s));
+    },
   };
 }

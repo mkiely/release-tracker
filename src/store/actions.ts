@@ -15,13 +15,14 @@ import {
   type Release,
   type ReleaseConnector,
   type ReleaseEvent,
+  type Roster,
   type Sprint,
   type Status,
   type Team,
   type WorkItem,
   type WorkStream,
 } from '../types';
-import { buildSprints, nowISO, todayISO, uid } from '../lib/dates';
+import { nowISO, todayISO, uid } from '../lib/dates';
 import { seed } from '../lib/seed';
 import { applyCreatedItem, applySync } from '../sync/applySync';
 import { buildCreateRequest, buildPushChanges } from '../sync/push';
@@ -29,6 +30,9 @@ import { allWriteableLocalFields, canonicalBaseline, writeableLocalFieldsForItem
 import { SyncValidationError, syncClient } from '../sync/client';
 import type { SyncResult } from '../sync/schema';
 import type { SharePayload } from '../lib/shareRelease';
+import { planOf } from '../lib/plan';
+import { adoptSeedChoice } from './storage';
+import type { SeedChoice } from './seedChoice';
 
 /** Result of a sync attempt, shaped so the UI can craft a precise toast. */
 export type SyncOutcome =
@@ -114,14 +118,24 @@ export interface ActionContext {
  *  persists to localStorage, and triggers a re-render. */
 export interface Actions {
   reset: () => void;
+  /** Finish the move to team-owned plans with the user's pick of which release each
+   *  team continues from (store/seedChoice.ts). No-op when nothing is awaiting a choice. */
+  chooseSeeds: (choice: SeedChoice) => void;
+  /** A team with a roster and an empty plan — no calendar, no connector. */
   createTeam: (input: { name: string; velocity: number | string; members: string[] }) => Team;
   updateTeam: (id: string, patch: Partial<Pick<Team, 'name' | 'velocity' | 'members'>>) => void;
+  /** Remove a team, its plan and every item on it. */
   deleteTeam: (id: string) => void;
-  createRelease: (input: { name: string; startISO: string; teamId: string; connector?: ReleaseConnector | null; sprintCount?: number; sprintLengthDays?: number }) => Release;
-  /** Recreate a connector release from a decoded share payload: connector config +
+  /** A new team whose plan, roster and calendar all come from a connector on its
+   *  first sync. The only way to start a plan: without a connector the app runs on
+   *  demo data alone (docs/team-timeline.md). Returns the team's plan view. */
+  connectTeam: (input: { name: string; connector: ReleaseConnector }) => Release;
+  /** Recreate a connected team from a decoded share payload: connector config +
    *  local metadata (events, sprints incl. days off). No work items/streams — those
-   *  arrive on the recipient's first sync. The team arrives from the connector too. */
+   *  arrive on the recipient's first sync, as does the roster. */
   importSharedRelease: (payload: SharePayload) => Release;
+  /** Clear a team's plan — calendar, streams, events, connector and items — and keep
+   *  its roster. What deleting a release from the home list now means. */
   deleteRelease: (id: string) => void;
   /** Sets/clears the release's code check-in deadline. null = defaults to the last
    *  sprint's endISO (see derive.effectiveCodeFreeze). */
@@ -172,6 +186,21 @@ export interface Actions {
   pushRelease: (releaseId: string) => Promise<PushOutcome>;
 }
 
+/** The plan fields of a team with nothing planned yet: no calendar, no streams, no
+ *  connector. Spread over a roster to make a team, or over a team to clear it. */
+const emptyPlan = {
+  workStreams: [],
+  events: [],
+  sprints: [],
+  codeFreezeISO: null,
+  connector: null,
+  sync: null,
+  autoSyncMinutes: null,
+  sprintLengthDays: SPRINT_LEN_DAYS,
+  catalog: null,
+  pendingMemberOverrides: undefined,
+} satisfies Omit<Team, keyof Roster>;
+
 /** Build the action set against a state context. Called once by the store. */
 export function createActions(ctx: ActionContext): Actions {
   // Commit a mutated-in-place data slice: persist + trigger a re-render.
@@ -181,15 +210,26 @@ export function createActions(ctx: ActionContext): Actions {
     ctx.replace(data);
   };
 
-  const release = (id: string) => ctx.snapshot().releases.find((r) => r.id === id);
+  // A team's plan, as the release view the rest of this file was written against.
+  const release = (id: string): Release | undefined => {
+    const team = ctx.snapshot().teams.find((t) => t.id === id);
+    return team && planOf(team);
+  };
 
   return {
     reset: () => {
       ctx.replace(seed());
     },
 
+    chooseSeeds: (choice) => {
+      const data = ctx.snapshot();
+      if (!data.awaitingSeed) return;
+      ctx.replace(adoptSeedChoice(data, choice));
+    },
+
     createTeam: ({ name, velocity, members }) => {
       const t: Team = {
+        ...emptyPlan,
         id: uid('team'),
         name: name || 'Untitled team',
         velocity: Number(velocity) || 0,
@@ -208,51 +248,36 @@ export function createActions(ctx: ActionContext): Actions {
 
     deleteTeam: (id) => {
       commit((d) => {
-        const memberIds = new Set(d.teams.find((t) => t.id === id)?.members.map((m) => m.id) ?? []);
         d.teams = d.teams.filter((t) => t.id !== id);
-        // Null the teamId on any release that referenced this team.
-        d.releases = d.releases.map((r) => (r.teamId === id ? { ...r, teamId: '' } : r));
-        // Null assignedMemberId on any work item assigned to a member of the deleted team.
-        if (memberIds.size > 0) {
-          d.items = d.items.map((i) =>
-            i.assignedMemberId && memberIds.has(i.assignedMemberId) ? { ...i, assignedMemberId: null } : i,
-          );
-        }
+        // The team owned its plan, so its items go with it.
+        d.items = d.items.filter((i) => i.teamId !== id);
       });
     },
 
-    createRelease: ({ name, startISO, teamId, connector, sprintCount, sprintLengthDays }) => {
-      const start = startISO || todayISO();
-      const len = sprintLengthDays ?? SPRINT_LEN_DAYS;
-      const r: Release = {
-        id: uid('rel'),
-        name: name || 'Untitled release',
-        startISO: start,
-        teamId,
-        workStreams: [],
-        events: [],
-        // Connector releases get their sprints from the external system on first
-        // sync; local releases build a uniform grid of `len`-day sprints.
-        sprints: connector ? [] : buildSprints(start, {}, sprintCount, len),
-        codeFreezeISO: null,
+    connectTeam: ({ name, connector }) => {
+      const t: Team = {
+        ...emptyPlan,
+        id: uid('team'),
+        name: name || 'Untitled team',
+        velocity: 0,
+        members: [],
         externalId: null,
-        connector: connector ?? null,
-        sync: null,
-        // Connector sprints may vary in length; store the nominal default for them.
-        sprintLengthDays: len,
-        catalog: null,
+        // The calendar, streams and roster all arrive on the first sync.
+        connector,
       };
-      commit((d) => { d.releases = [...d.releases, r]; });
-      return r;
+      commit((d) => { d.teams = [...d.teams, t]; });
+      return planOf(t);
     },
 
     importSharedRelease: (payload) => {
-      const r: Release = {
-        id: uid('rel'),
-        name: payload.name || 'Untitled release',
-        startISO: payload.startISO || todayISO(),
-        // A connector release's team is repointed on first sync; start unbound.
-        teamId: '',
+      const t: Team = {
+        ...emptyPlan,
+        id: uid('team'),
+        name: payload.name || 'Untitled team',
+        velocity: 0,
+        // The roster arrives with the first sync.
+        members: [],
+        externalId: null,
         // Seed work streams from the share so that engineersRequired (app-owned
         // local metadata) survives the first sync: applySync matches by externalId
         // and preserves app-owned fields on existing streams rather than resetting
@@ -266,6 +291,7 @@ export function createActions(ctx: ActionContext): Actions {
             engineersRequired: ws.engineersRequired ?? null,
             planningState: 'open',
             muted: ws.muted ?? false,
+            targetBuild: null,
             build: null,
             externalUrl: null,
             attributes: {},
@@ -289,37 +315,31 @@ export function createActions(ctx: ActionContext): Actions {
           opening: null,
           closing: null,
         })),
-        codeFreezeISO: null,
-        externalId: null,
         connector: payload.connector,
-        sync: null,
-        // Nominal only — a connector's actual sprints arrive (and may vary) on sync.
-        sprintLengthDays: SPRINT_LEN_DAYS,
-        catalog: null,
         // Stash the sharer's non-contributing overrides until the first sync creates
-        // the members (the team is unbound until then). applySync consumes + clears.
-        pendingMemberOverrides: payload.members?.length ? payload.members : undefined,
+        // the members. applySync consumes + clears.
+        ...(payload.members?.length ? { pendingMemberOverrides: payload.members } : {}),
       };
-      commit((d) => { d.releases = [...d.releases, r]; });
-      return r;
+      commit((d) => { d.teams = [...d.teams, t]; });
+      return planOf(t);
     },
 
     deleteRelease: (id) => {
       commit((d) => {
-        d.releases = d.releases.filter((r) => r.id !== id);
-        d.items = d.items.filter((i) => i.releaseId !== id);
+        d.teams = d.teams.map((t) => (t.id === id ? { ...t, ...emptyPlan } : t));
+        d.items = d.items.filter((i) => i.teamId !== id);
       });
     },
 
     setCodeFreeze: (releaseId, codeFreezeISO) => {
       commit((d) => {
-        d.releases = d.releases.map((r) => (r.id === releaseId ? { ...r, codeFreezeISO } : r));
+        d.teams = d.teams.map((r) => (r.id === releaseId ? { ...r, codeFreezeISO } : r));
       });
     },
 
     setAutoSync: (releaseId, minutes) => {
       commit((d) => {
-        d.releases = d.releases.map((r) =>
+        d.teams = d.teams.map((r) =>
           r.id === releaseId ? { ...r, autoSyncMinutes: minutes && minutes > 0 ? minutes : null } : r,
         );
       });
@@ -327,9 +347,9 @@ export function createActions(ctx: ActionContext): Actions {
 
     createWorkStream: (releaseId, name) => {
       if (!release(releaseId)) return null;
-      const ws: WorkStream = { id: uid('ws'), name: name || 'Untitled stream', externalId: null, engineersRequired: null, planningState: 'open', muted: false, build: null, externalUrl: null, attributes: {} };
+      const ws: WorkStream = { id: uid('ws'), name: name || 'Untitled stream', externalId: null, engineersRequired: null, planningState: 'open', muted: false, targetBuild: null, build: null, externalUrl: null, attributes: {} };
       commit((d) => {
-        d.releases = d.releases.map((r) =>
+        d.teams = d.teams.map((r) =>
           r.id === releaseId ? { ...r, workStreams: [...r.workStreams, ws] } : r,
         );
       });
@@ -338,7 +358,7 @@ export function createActions(ctx: ActionContext): Actions {
 
     updateWorkStream: (releaseId, wsId, patch) => {
       commit((d) => {
-        d.releases = d.releases.map((r) =>
+        d.teams = d.teams.map((r) =>
           r.id === releaseId
             ? { ...r, workStreams: r.workStreams.map((ws) => (ws.id === wsId ? { ...ws, ...patch } : ws)) }
             : r,
@@ -350,7 +370,7 @@ export function createActions(ctx: ActionContext): Actions {
       if (!release(releaseId)) return;
       const ev = { id: uid('ev'), label: label || 'Event', dateISO: dateISO || todayISO(), externalId: null };
       commit((d) => {
-        d.releases = d.releases.map((r) =>
+        d.teams = d.teams.map((r) =>
           r.id === releaseId ? { ...r, events: [...r.events, ev] } : r,
         );
       });
@@ -358,7 +378,7 @@ export function createActions(ctx: ActionContext): Actions {
 
     updateEvent: (releaseId, eventId, patch) => {
       commit((d) => {
-        d.releases = d.releases.map((r) =>
+        d.teams = d.teams.map((r) =>
           r.id === releaseId
             ? { ...r, events: r.events.map((e) => (e.id === eventId ? { ...e, ...patch } : e)) }
             : r,
@@ -368,7 +388,7 @@ export function createActions(ctx: ActionContext): Actions {
 
     deleteEvent: (releaseId, eventId) => {
       commit((d) => {
-        d.releases = d.releases.map((r) =>
+        d.teams = d.teams.map((r) =>
           r.id === releaseId ? { ...r, events: r.events.filter((e) => e.id !== eventId) } : r,
         );
       });
@@ -376,7 +396,7 @@ export function createActions(ctx: ActionContext): Actions {
 
     updateSprint: (releaseId, sprintId, patch) => {
       commit((d) => {
-        d.releases = d.releases.map((r) =>
+        d.teams = d.teams.map((r) =>
           r.id === releaseId
             ? { ...r, sprints: r.sprints.map((s) => (s.id === sprintId ? { ...s, ...patch } : s)) }
             : r,
@@ -388,10 +408,10 @@ export function createActions(ctx: ActionContext): Actions {
       const r = release(releaseId);
       if (!r) return null;
       const prefix = (r.name.match(/[A-Za-z]/g) || ['I']).slice(0, 3).join('').toUpperCase();
-      const count = ctx.snapshot().items.filter((i) => i.releaseId === releaseId).length;
+      const count = ctx.snapshot().items.filter((i) => i.teamId === releaseId).length;
       const it: WorkItem = {
         id: uid('it'),
-        releaseId,
+        teamId: releaseId,
         workStreamId,
         sprintId,
         key: `${prefix}-${100 + count}`,
@@ -464,7 +484,7 @@ export function createActions(ctx: ActionContext): Actions {
               // connector has no vocabulary). Resolve through the release's
               // vocabulary snapshot to restore both the category and the label.
               const v = i.syncedValues.status;
-              const vocab = d.releases.find((r) => r.id === i.releaseId)?.catalog?.statuses ?? [];
+              const vocab = d.teams.find((t) => t.id === i.teamId)?.catalog?.statuses ?? [];
               const def = vocab.find((sd) => sd.id === v);
               if (def) {
                 next.status = def.category;
@@ -491,10 +511,10 @@ export function createActions(ctx: ActionContext): Actions {
       // Push. externalId/key are assigned at reconcile time; until then the key is a
       // provisional local ref so the board and push preview have something to show.
       const prefix = (r.name.match(/[A-Za-z]/g) || ['I']).slice(0, 3).join('').toUpperCase();
-      const count = ctx.snapshot().items.filter((i) => i.releaseId === releaseId).length;
+      const count = ctx.snapshot().items.filter((i) => i.teamId === releaseId).length;
       const it: WorkItem = {
         id: uid('it'),
-        releaseId,
+        teamId: releaseId,
         workStreamId: draft.workStreamId,
         sprintId: draft.sprintId,
         key: `${prefix}-new-${count + 1}`,
@@ -550,7 +570,7 @@ export function createActions(ctx: ActionContext): Actions {
         const { next, result } = applySync(ctx.snapshot(), releaseId, mapped, writeableItemFields);
         const at = stamp();
         next.meta = { ...next.meta, lastSyncISO: at };
-        next.releases = next.releases.map((rel) =>
+        next.teams = next.teams.map((rel) =>
           rel.id === releaseId
             ? {
                 ...rel,
@@ -574,7 +594,7 @@ export function createActions(ctx: ActionContext): Actions {
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         commit((d) => {
-          d.releases = d.releases.map((rel) =>
+          d.teams = d.teams.map((rel) =>
             rel.id === releaseId ? { ...rel, sync: { lastISO: stamp(), state: 'error', message } } : rel,
           );
         });
@@ -607,14 +627,14 @@ export function createActions(ctx: ActionContext): Actions {
       try {
         const connectors = await syncClient.listConnectors();
         const meta = connectors.find((c) => c.type === connector.type);
-        const members = ctx.snapshot().teams.find((t) => t.id === r.teamId)?.members ?? [];
+        const members = ctx.snapshot().teams.find((t) => t.id === releaseId)?.members ?? [];
         const refs = { sprints: r.sprints, workStreams: r.workStreams, members };
 
         // The push queue has two kinds of work: edits to already-synced items, and
         // items created locally but not yet sent (pendingCreate).
         const allItems = ctx.snapshot().items;
-        const dirtyItems = allItems.filter((i) => i.releaseId === releaseId && i.externalId !== null && i.dirtyFields.length > 0);
-        const pendingItems = allItems.filter((i) => i.releaseId === releaseId && i.pendingCreate);
+        const dirtyItems = allItems.filter((i) => i.teamId === releaseId && i.externalId !== null && i.dirtyFields.length > 0);
+        const pendingItems = allItems.filter((i) => i.teamId === releaseId && i.pendingCreate);
         const changes = buildPushChanges(dirtyItems, refs, meta?.itemTypes);
 
         if (changes.length === 0 && pendingItems.length === 0) {
@@ -648,7 +668,7 @@ export function createActions(ctx: ActionContext): Actions {
           );
           commit((d) => {
             d.items = d.items.map((i) => {
-              if (!(i.releaseId === releaseId && i.externalId && wroteExternalIds.has(i.externalId))) return i;
+              if (!(i.teamId === releaseId && i.externalId && wroteExternalIds.has(i.externalId))) return i;
               const baseline = canonicalBaseline(i, writeableLocalFieldsForItem(i, meta?.itemTypes), i.attributes);
               // A success clears any failure recorded on a previous attempt — the
               // error is a state, and this is the state ending.
@@ -697,7 +717,7 @@ export function createActions(ctx: ActionContext): Actions {
         if (created > 0) parts.push(`${created} created`);
         const summary = parts.join(', ') || 'Nothing pushed';
         commit((d) => {
-          d.releases = d.releases.map((rel) =>
+          d.teams = d.teams.map((rel) =>
             rel.id === releaseId
               ? {
                   ...rel,
@@ -725,7 +745,7 @@ export function createActions(ctx: ActionContext): Actions {
         // can be blamed, so nothing is recorded against one.
         const message = e instanceof Error ? e.message : String(e);
         commit((d) => {
-          d.releases = d.releases.map((rel) =>
+          d.teams = d.teams.map((rel) =>
             rel.id === releaseId ? { ...rel, sync: { lastISO: stamp(), state: 'error', message } } : rel,
           );
         });

@@ -36,7 +36,7 @@ import { sortStreams } from './streamOrder';
 import { between, dOf, fmtShort, todayISO } from './dates';
 import { carryOver, historicContention, readingsIncomplete, scopeChange, sprintInjection, sprintReview } from './sprintHistory';
 import { recordedBurn, scopeChangeReadout } from './historyReadouts';
-import type { Release, StatusSeg, Team, WorkItem } from '../types';
+import type { Release, StatusSeg, Roster, WorkItem } from '../types';
 
 /** Hash-fragment key carrying an encoded snapshot payload (`…/summary.html#s=…`). */
 export const SNAPSHOT_PARAM = 's';
@@ -339,7 +339,7 @@ const stripUnpointed = (summary: string): string => summary.replace(/\s*·\s*\d+
  */
 export function buildSnapshot(
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   items: WorkItem[],
   opts: BuildSnapshotOptions = {},
 ): SnapshotPayload {
@@ -690,7 +690,7 @@ export type SnapshotLinkResult =
  */
 export async function buildSnapshotUrl(
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   items: WorkItem[],
   base: string,
   opts: BuildSnapshotOptions = {},

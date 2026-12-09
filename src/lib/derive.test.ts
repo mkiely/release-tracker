@@ -3,9 +3,9 @@ import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, ef
 import { addDays, buildSprints, todayISO, workdaysInRange } from './dates';
 import { buildSprintReading } from './sprintReadings';
 import { aRelease, aSprint, aStream, aTeamOf, anEvent, anItem } from '../test/factories';
-import type { Release, Sprint, Team, WorkItem, WorkStream } from '../types';
+import type { Release, Sprint, Roster, WorkItem, WorkStream } from '../types';
 
-const team = (members: number, velocity: number): Team => aTeamOf(members, velocity);
+const team = (members: number, velocity: number): Roster => aTeamOf(members, velocity);
 
 const sprint = (startISO: string, endISO: string): Sprint =>
   aSprint({ id: 'sp', name: 'S', startISO, endISO });
@@ -25,7 +25,7 @@ describe('workdaysInRange', () => {
   });
 });
 
-const teamWithNonContrib = (contributing: number, nonContributing: number, velocity: number): Team =>
+const teamWithNonContrib = (contributing: number, nonContributing: number, velocity: number): Roster =>
   aTeamOf(contributing, velocity, nonContributing);
 
 describe('fullCap', () => {
@@ -235,7 +235,7 @@ describe('activeSprint', () => {
 
 describe('statusSegs', () => {
   const item = (status: WorkItem['status']): WorkItem =>
-    anItem({ releaseId: 'r', workStreamId: 'w', key: 'K', subject: 's', status, points: 1 });
+    anItem({ teamId: 'r', workStreamId: 'w', key: 'K', subject: 's', status, points: 1 });
 
   it('counts per status and drops zeros', () => {
     const items = [item('Complete'), item('Complete'), item('In Progress'), item('Blocked')];
@@ -260,7 +260,7 @@ describe('groupItemsByStream', () => {
   const ws = (id: string, name: string) => ({ id, name });
 
   const item = (id: string, workStreamId: string | null): WorkItem =>
-    anItem({ id, releaseId: 'r', workStreamId, sprintId: null, key: `K-${id}`, subject: 'S', points: 1 });
+    anItem({ id, teamId: 'r', workStreamId, sprintId: null, key: `K-${id}`, subject: 'S', points: 1 });
 
   it('groups items under their stream in the order streams are declared', () => {
     const streams = [ws('ws1', 'Alpha'), ws('ws2', 'Beta'), ws('ws3', 'Gamma')];
@@ -328,7 +328,7 @@ describe('groupItemsByStream', () => {
 
 describe('streamHealth', () => {
   const it_ = (status: WorkItem['status'], points: number): WorkItem =>
-    anItem({ releaseId: 'r', workStreamId: 'w', key: 'K', subject: 's', status, points });
+    anItem({ teamId: 'r', workStreamId: 'w', key: 'K', subject: 's', status, points });
 
   it('computes points-based completion, not count-based', () => {
     const h = streamHealth([it_('Complete', 13), it_('Not Started', 1)]);
@@ -342,7 +342,7 @@ describe('streamHealth', () => {
     const h = streamHealth([
       it_('Complete', 0), // finished: needs no estimate
       it_('Not Started', 0),
-      anItem({ releaseId: 'r', workStreamId: 'w', key: 'K', subject: 's', status: 'In Progress', points: null }),
+      anItem({ teamId: 'r', workStreamId: 'w', key: 'K', subject: 's', status: 'In Progress', points: null }),
       it_('Not Started', 3),
     ]);
     expect(h.openCount).toBe(3);
@@ -741,7 +741,7 @@ describe('forward capacity-fit health', () => {
     const sprints = rel.sprints; // [past, active, f1, f2]
     const freeze = sprints[2].endISO; // end of f1 → f2 starts after it
     const item = (sprintId: string | null, status: WorkItem['status'], points: number): WorkItem =>
-      anItem({ releaseId: 'r', workStreamId: 'w', key: 'K', subject: 's', sprintId, status, points });
+      anItem({ teamId: 'r', workStreamId: 'w', key: 'K', subject: 's', sprintId, status, points });
 
     it('buckets not-Complete points by sprint start vs the freeze', () => {
       const split = remainingByFreeze([item('f1', 'Not Started', 5), item('f2', 'Not Started', 8)], sprints, freeze);
@@ -975,7 +975,7 @@ describe('velocityAttainment', () => {
   } as Release);
 
   const item = (sprintId: string, status: WorkItem['status'], points: number): WorkItem =>
-    anItem({ releaseId: 'r', workStreamId: null, sprintId, key: 'K', subject: 's', status, points });
+    anItem({ teamId: 'r', workStreamId: null, sprintId, key: 'K', subject: 's', status, points });
 
   it('measures only elapsed sprints and rolls up attainment', () => {
     const r = mkRelease();
@@ -1067,7 +1067,7 @@ describe('velocitySuggestion', () => {
     ],
   } as Release);
   const item = (sprintId: string, points: number): WorkItem =>
-    anItem({ releaseId: 'r', workStreamId: null, sprintId, status: 'Complete', points });
+    anItem({ teamId: 'r', workStreamId: null, sprintId, status: 'Complete', points });
 
   it('averages the last N elapsed sprints and flags a material gap', () => {
     const r = mkRelease();

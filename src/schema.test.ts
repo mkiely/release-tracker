@@ -3,6 +3,7 @@
 // 13); these checks make the test suite fail the moment the data model moves
 // without the doc moving with it.
 
+import { selReleases } from './store/selectors';
 import { describe, expect, it } from 'vitest';
 import schema from './schema.json';
 import { SCHEMA_VERSION, STATUSES } from './types';
@@ -38,7 +39,7 @@ describe('schema.json stays in lockstep with the data model', () => {
       expectSubset(t, 'Team');
       for (const m of t.members) expectSubset(m, 'Member');
     }
-    for (const r of s.releases) {
+    for (const r of selReleases(s)) {
       expectSubset(r, 'Release');
       for (const ws of r.workStreams) expectSubset(ws, 'WorkStream');
       for (const sp of r.sprints) expectSubset(sp, 'Sprint');

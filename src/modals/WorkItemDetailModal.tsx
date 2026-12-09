@@ -24,7 +24,7 @@ import styles from './WorkItemDetailModal.module.css';
 
 export function WorkItemDetailModal({ itemId, onClose }: { itemId: string; onClose: () => void }) {
   const it = useStore((s) => selItem(s, itemId));
-  const r = useStore((s) => (it ? selRelease(s, it.releaseId) : undefined));
+  const r = useStore((s) => (it ? selRelease(s, it.teamId) : undefined));
   const team = useStore((s) => (r ? selTeam(s, r.teamId) : undefined));
   const meta = useConnectorMeta(r?.connector?.type);
   const { notify, openModal } = useApp();

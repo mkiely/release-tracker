@@ -1,4 +1,4 @@
-// The application store: domain state (teams, releases, work items) plus the
+// The application store: domain state (teams and their plans, work items) plus the
 // actions that mutate it. State is treated immutably so React re-renders
 // correctly, and every action persists through to localStorage.
 //
@@ -21,7 +21,7 @@ import { stampSprints } from './migrate';
 import { getBackup } from './backup';
 
 export { migrate, stampBlockedSince, stampSprintReadings, stampSprints, stampStartedSprints } from './migrate';
-export { LS_KEY, load, persist } from './storage';
+export { LEGACY_V33_KEY, LS_KEY, load, persist } from './storage';
 export type { ActionContext, Actions, ConnectorItemDraft, PushOutcome, SyncOutcome } from './actions';
 export {
   selBacklogItems,
@@ -30,6 +30,7 @@ export {
   selItemsFor,
   selItemsForStream,
   selRelease,
+  selReleases,
   selTeam,
   selUnassignedItems,
 } from './selectors';
@@ -41,7 +42,7 @@ type StoreState = AppState & { actions: Actions };
 /** Shallow-clone the data slice for an immutable update — drops `actions`, which
  *  is behavior, not state, and must never be persisted. */
 function snapshot(s: StoreState): AppState {
-  return { version: s.version, teams: s.teams, releases: s.releases, items: s.items, meta: s.meta };
+  return { version: s.version, teams: s.teams, items: s.items, builds: s.builds, meta: s.meta, awaitingSeed: s.awaitingSeed };
 }
 
 /** The application store. Initialized from {@link load} (and written back on first

@@ -11,6 +11,7 @@
 
 import type { AppState, WorkItem } from '../types';
 import { fmtShort, todayISO } from './dates';
+import { planById } from './plan';
 import {
   effectiveStreamCodeFreeze,
   eventsIn,
@@ -52,7 +53,7 @@ export function releaseToTSV(
   releaseId: string,
   visibleStreamIds?: ReadonlySet<string> | null,
 ): string {
-  const release = state.releases.find((r) => r.id === releaseId);
+  const release = planById(state, releaseId);
   if (!release) return '';
 
   const team = state.teams.find((t) => t.id === release.teamId);
@@ -69,7 +70,7 @@ export function releaseToTSV(
   // exception, and assessStreams drops them itself — they're not scoped out, they're
   // not this team's work at all. See WorkStream.muted.)
   const today = todayISO();
-  const releaseItems = state.items.filter((i) => i.releaseId === releaseId);
+  const releaseItems = state.items.filter((i) => i.teamId === releaseId);
   const unassignedItems = releaseItems.filter((i) => i.workStreamId === null);
   const assessment = assessStreams(release, team, releaseItems, { today, unassignedItems });
   const { ctx, contention } = assessment;
@@ -145,7 +146,7 @@ export function releaseToTSV(
     // Collect items grouped by sprint.
     const bySprint = new Map<string, WorkItem[]>(sprints.map((s) => [s.id, []]));
     for (const it of state.items) {
-      if (it.releaseId !== releaseId || it.workStreamId !== matchId) continue;
+      if (it.teamId !== releaseId || it.workStreamId !== matchId) continue;
       if (it.sprintId !== null) bySprint.get(it.sprintId)?.push(it);
     }
     for (const arr of bySprint.values()) {

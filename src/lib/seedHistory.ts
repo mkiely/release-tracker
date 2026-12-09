@@ -20,7 +20,7 @@
 // screens exist to show: work that slipped from sprint to sprint, and work pulled
 // in after a sprint was planned.
 
-import type { Release, Sprint, Status, Team, WorkItem } from '../types';
+import type { LegacyWorkItem, Release, Sprint, Status, Roster } from '../types';
 import { buildSprintReading } from './sprintReadings';
 
 export interface SeedStory {
@@ -44,8 +44,8 @@ type Phase = 'opening' | 'closing';
  *  reads it from the real current state on first load). */
 export function seedSprintHistory(
   release: Release,
-  team: Team | undefined,
-  items: WorkItem[],
+  team: Roster | undefined,
+  items: LegacyWorkItem[],
   today: string,
   story: SeedStory = {},
 ): Sprint[] {
@@ -54,10 +54,10 @@ export function seedSprintHistory(
   const added = new Set(story.addedMidSprint ?? []);
 
   /** The items as the story says they stood at `phase` of sprint `k`. */
-  const viewAt = (k: number, phase: Phase): WorkItem[] => {
+  const viewAt = (k: number, phase: Phase): LegacyWorkItem[] => {
     const sp = release.sprints[k];
     const day = phase === 'opening' ? sp.startISO : sp.endISO;
-    return ownItems.flatMap((i): WorkItem[] => {
+    return ownItems.flatMap((i): LegacyWorkItem[] => {
       if (i.createdISO && i.createdISO.slice(0, 10) > day) return [];
       const home = i.sprintId ? position.get(i.sprintId) : undefined;
       // Slipped: while it sat in an earlier sprint it was there, and unfinished.

@@ -1,3 +1,4 @@
+import { selReleases } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { CHRONIC_SLIPS, blockedSinceFromReadings, carryOver, closingStale, historicContention, openingLate, scopeChange, scopeSeries, sprintInjection, sprintReview } from './sprintHistory';
 import { buildSprintReading } from './sprintReadings';
@@ -5,7 +6,7 @@ import { assessRelease } from './streamAssessment';
 import { seed } from './seed';
 import { todayISO } from './dates';
 import { aRelease, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
-import type { Release, Sprint, Team, WorkItem } from '../types';
+import type { Release, Sprint, Roster, WorkItem } from '../types';
 
 // sp1 Mon 13 – Sun 26 Apr, sp2 Mon 27 Apr – Sun 10 May, sp3 Mon 11 – Sun 24 May.
 const sprints = () => [
@@ -21,8 +22,8 @@ const AFTER = '2026-06-01'; // every sprint ended
 function observe(
   release: Release,
   sprintId: string,
-  open: { items: WorkItem[]; dateISO?: string; team?: Team },
-  close: { items: WorkItem[]; dateISO?: string; team?: Team },
+  open: { items: WorkItem[]; dateISO?: string; team?: Roster },
+  close: { items: WorkItem[]; dateISO?: string; team?: Roster },
 ): Release {
   return {
     ...release,
@@ -272,7 +273,7 @@ describe('sprintInjection', () => {
 });
 
 describe('historicContention', () => {
-  const retroOf = (r: Release, items: WorkItem[], t: Team = team) => assessRelease(r, t, items);
+  const retroOf = (r: Release, items: WorkItem[], t: Roster = team) => assessRelease(r, t, items);
 
   it('judges an observed sprint by its own record: reservations and roster as they were', () => {
     const items = [anItem({ workStreamId: 'ws1' }), anItem({ workStreamId: 'ws2' })];
@@ -320,17 +321,17 @@ describe('historicContention', () => {
 describe('the seeded story, read back', () => {
   const s = seed();
   const today = todayISO();
-  const rel = (id: string) => s.releases.find((r) => r.id === id)!;
-  const itemsOf = (id: string) => s.items.filter((i) => i.releaseId === id);
+  const rel = (id: string) => selReleases(s).find((r) => r.id === id)!;
+  const itemsOf = (id: string) => s.items.filter((i) => i.teamId === id);
 
   it('Nexus: the rate-limiting item is chronic carry-over', () => {
-    const chronic = carryOver(rel('rel_nexus'), itemsOf('rel_nexus'), today).filter((c) => c.chronic);
+    const chronic = carryOver(rel('team_integrations'), itemsOf('team_integrations'), today).filter((c) => c.chronic);
     const subject = (id: string) => s.items.find((i) => i.id === id)!.subject;
     expect(chronic.map((c) => subject(c.id))).toEqual(['Per-tenant rate limiting on the edge']);
   });
 
   it('Nexus: growth is API Gateway after it declared complete; the rest is planning', () => {
-    const nexus = rel('rel_nexus');
+    const nexus = rel('team_integrations');
     const c = scopeChange(nexus);
     const gateway = nexus.workStreams.find((w) => w.name === 'API Gateway')!;
     expect(c.byStream.filter((e) => e.grownPts > 0).map((e) => e.workStreamId)).toEqual([gateway.id]);
@@ -338,7 +339,7 @@ describe('the seeded story, read back', () => {
   });
 
   it('Orion: the cookie plan shows as added in its sprint review', () => {
-    const orion = rel('rel_demo');
+    const orion = rel('team_core');
     const review = sprintReview(orion, orion.sprints[2], today)!;
     const cookie = s.items.find((i) => i.subject === 'Define third-party cookie deprecation plan')!;
     expect(review.added.map((i) => i.id)).toContain(cookie.id);
@@ -346,7 +347,7 @@ describe('the seeded story, read back', () => {
   });
 
   it('every elapsed demo sprint is recorded, not estimated', () => {
-    for (const id of ['rel_demo', 'rel_nexus']) {
+    for (const id of ['team_core', 'team_integrations']) {
       const r = rel(id);
       const team = s.teams.find((t) => t.id === r.teamId);
       const h = historicContention(r, assessRelease(r, team, itemsOf(id)));
