@@ -12,17 +12,22 @@
 import { createKeyedPrefs } from './persisted';
 
 /**
- * - `current-build` — streams native to this release (`build === null`), the
- *   default. Matches the "Current Build" option the build facet already offers.
- * - `all-builds` — every stream, including ones carried in from a prior build.
+ * - `all` — every (unmuted) stream on the plan, the default.
  * - `filters` — whatever the active stream facets currently select. Only
  *   offered while facets are actually active.
+ *
+ * Until team sync there was a third, `current-build` (streams native to the
+ * release, leaving out ones carried in from a prior build), and it was the
+ * default. A team's plan carries nothing in, so it went; a stored `current-build`
+ * or `all-builds` is no longer valid and reads as the default, which is what both
+ * now mean. What a team's share should scope by is Phase 5's question
+ * (docs/team-timeline.md).
  */
-export type ExportScope = 'current-build' | 'all-builds' | 'filters';
+export type ExportScope = 'all' | 'filters';
 
-export const DEFAULT_EXPORT_SCOPE: ExportScope = 'current-build';
+export const DEFAULT_EXPORT_SCOPE: ExportScope = 'all';
 
-const VALID: readonly ExportScope[] = ['current-build', 'all-builds', 'filters'];
+const VALID: readonly ExportScope[] = ['all', 'filters'];
 
 const prefs = createKeyedPrefs<ExportScope>('release-tracker:exportScope');
 

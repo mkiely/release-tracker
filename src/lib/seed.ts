@@ -3,11 +3,11 @@
 // all: one work stream per awkward shape, for validating against. See that module
 // for why the demos can't do that job.
 
-import { SCHEMA_VERSION, SPRINT_LEN_DAYS, type AppState, type ItemType, type LegacyWorkItem, type PlanningState, type Release, type Sprint, type Status, type WorkStream } from '../types';
+import { SCHEMA_VERSION, SPRINT_LEN_DAYS, type AppState, type Build, type ItemType, type LegacyWorkItem, type PlanningState, type Release, type Sprint, type Status, type WorkStream } from '../types';
 import { migrateToTeams } from '../store/seedChoice';
 import { addDays, buildSprints, dOf, todayISO, uid } from './dates';
 import { canonicalBaseline, writeableLocalFields } from './connectorFields';
-import { EDGE_TEAM_ID, buildEdgeCaseRelease } from './seedEdgeCases';
+import { EDGE_TEAM_ID, buildEdgeCaseRelease, edgeCaseBuilds } from './seedEdgeCases';
 import { seedSprintHistory, type SeedStory } from './seedHistory';
 import { blockedSinceFromReadings } from './sprintHistory';
 
@@ -164,7 +164,7 @@ export function seed(): AppState {
     'Checkout API': 3, 'Search Revamp': 2, 'Mobile Onboarding': 2,
     'Billing Migration': 2, 'Notifications': 1, 'Admin Console': 2,
   };
-  const demoStreams = streamNames.map((n) => ({ id: uid('ws'), name: n, externalId: null, engineersRequired: demoEngineers[n] ?? null, planningState: 'open' as const, muted: false, targetBuild: null, build: null, externalUrl: null }));
+  const demoStreams: WorkStream[] = streamNames.map((n) => ({ id: uid('ws'), name: n, externalId: null, engineersRequired: demoEngineers[n] ?? null, planningState: 'open', muted: false, targetBuild: null, externalUrl: null }));
   // Anchor the release to today so the demo always shows a mix of past, active, and
   // future sprints. Sprint 4 (the one with mixed in-progress/not-started work in
   // RELEASE_MATRIX) is the "active" sprint — land today on its 8th day (of 14).
@@ -348,16 +348,29 @@ export function seed(): AppState {
   // Acme-style deep link to an issue/epic, as a real connector would construct it.
   const nexusSite = 'acme.atlassian.net';
   const acmeUrl = (extId: string) => `https://${nexusSite}/browse/${extId}`;
+  // Build catalog (org-level, connector-owned). 'Nexus 1.0' freezes on the date the
+  // release's code freeze always had, so targeting it moves no verdict the runway
+  // spectrum above depends on. The Beta 2 line is behind us: 'Nexus Beta 2' froze
+  // and retired, and its patch 'Nexus Beta 2.1' is still open.
+  const nexusBuilds: Build[] = [
+    { externalId: 'NXS-BLD-B2', label: 'Nexus Beta 2', freezeISO: addDays(nexusStart, 20), retired: true },
+    { externalId: 'NXS-BLD-B2.1', label: 'Nexus Beta 2.1', freezeISO: addDays(today, 12), retired: false },
+    { externalId: 'NXS-BLD-1.0', label: 'Nexus 1.0', freezeISO: addDays(nexusStart, 96), retired: false },
+    { externalId: 'NXS-BLD-1.1', label: 'Nexus 1.1', freezeISO: null, retired: false },
+  ];
+  // Every stream aims at 1.0 except Reporting & Analytics, which declares no target
+  // (and so takes the plan-wide freeze — the same date).
+  const nexusTargets: (string | null)[] = ['Nexus 1.0', 'Nexus 1.0', 'Nexus 1.0', null, 'Nexus 1.0', 'Nexus 1.0'];
   const nexusStreams: WorkStream[] = nexusStreamNames.map((n, i) => ({
-    id: uid('ws'), name: n, externalId: `EPIC-NXS-${i + 1}`, engineersRequired: nexusEngineers[i] ?? null, planningState: nexusPlanning[i] ?? 'open', muted: false, targetBuild: null, build: null,
+    id: uid('ws'), name: n, externalId: `EPIC-NXS-${i + 1}`, engineersRequired: nexusEngineers[i] ?? null, planningState: nexusPlanning[i] ?? 'open', muted: false, targetBuild: nexusTargets[i] ?? null,
     externalUrl: acmeUrl(`EPIC-NXS-${i + 1}`),
     codeFreezeISO: nexusFreeze[i] != null ? addDays(nexusStart, nexusFreeze[i]!) : null,
   }));
-  // A carried-in stream: an epic from the prior build whose items overlap this
-  // release's sprint window. build !== null marks it off-build; the "on-build only"
-  // lens hides it. Exercises the build-filter feature in the demo data.
+  // A stream that MISSED its target: it aimed at 'Nexus Beta 2', which has frozen,
+  // and its work is still going — so it tracks the next build in that line,
+  // 'Nexus Beta 2.1' (lib/buildDeadline.ts). Its items landed in Beta 2.
   const nexusCarriedStream: WorkStream = {
-    id: uid('ws'), name: 'Beta 2 Carryover', externalId: 'EPIC-NXS-B2', engineersRequired: null, planningState: 'open', muted: false, targetBuild: null, build: 'Nexus Beta 2',
+    id: uid('ws'), name: 'Beta 2 Carryover', externalId: 'EPIC-NXS-B2', engineersRequired: null, planningState: 'open', muted: false, targetBuild: 'Nexus Beta 2',
     externalUrl: acmeUrl('EPIC-NXS-B2'),
   };
   nexusStreams.push(nexusCarriedStream);
@@ -557,6 +570,7 @@ export function seed(): AppState {
   }));
 
   const edge = buildEdgeCaseRelease(today);
+  const builds = [...nexusBuilds, ...edgeCaseBuilds(today)];
 
   // The demos' past, so the history surfaces have something true-to-shape to show
   // from first load. The edge-case release is left unobserved on purpose: a release
@@ -589,7 +603,7 @@ export function seed(): AppState {
     version: SCHEMA_VERSION,
     teams: moved.teams,
     items: moved.items,
-    builds: [],
+    builds,
     // Old demo links (/releases/rel_nexus) keep working.
     meta: { lastSyncISO: null, releaseRedirects: moved.redirects },
   };

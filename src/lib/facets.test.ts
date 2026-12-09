@@ -227,29 +227,30 @@ describe('buildItemFacet', () => {
   });
 });
 
-describe('buildStreamFacet (the on-build lens successor)', () => {
+describe('buildStreamFacet (target build)', () => {
   const streams = [
-    stream({ id: 'w1', build: null }),
-    stream({ id: 'w2', build: '264' }),
-    stream({ id: 'w3', build: '264.1' }),
+    stream({ id: 'w1', targetBuild: null }),
+    stream({ id: 'w2', targetBuild: '264' }),
+    stream({ id: 'w3', targetBuild: '264.1' }),
   ];
 
-  it('offers grouped builds plus Native when a null-build stream exists', () => {
+  it('offers grouped target builds plus No target when a stream declares none', () => {
     const [g] = buildFacetGroups([buildStreamFacet()], streams, new Map());
+    expect(g.def.label).toBe('Target build');
     expect(g.options).toEqual([
       { value: '264', label: '264' },
-      { value: FACET_NONE, label: 'Current Build' },
+      { value: FACET_NONE, label: 'No target' },
     ]);
   });
 
-  it('selecting only Native reproduces the old on-build lens', () => {
-    const groups = buildFacetGroups([buildStreamFacet()], streams, selections([['build', [FACET_NONE]]]));
-    expect(applyFacets(streams, groups).map((w) => w.id)).toEqual(['w1']);
+  it('selecting a line keeps every stream aiming at a build in it', () => {
+    const groups = buildFacetGroups([buildStreamFacet()], streams, selections([['build', ['264']]]));
+    expect(applyFacets(streams, groups).map((w) => w.id)).toEqual(['w2', 'w3']);
   });
 
-  it('offers no Native option when every stream is carried in', () => {
-    const carried = [stream({ id: 'w2', build: '264' }), stream({ id: 'w3', build: '300' })];
-    const [g] = buildFacetGroups([buildStreamFacet()], carried, new Map());
+  it('offers no No-target option when every stream declares one', () => {
+    const targeted = [stream({ id: 'w2', targetBuild: '264' }), stream({ id: 'w3', targetBuild: '300' })];
+    const [g] = buildFacetGroups([buildStreamFacet()], targeted, new Map());
     expect(g.options.map((o) => o.value)).toEqual(['264', '300']);
   });
 });
@@ -436,8 +437,8 @@ describe('facet visibility', () => {
 
   it('FACET_NONE is a first-class selectable value, never grouped', () => {
     const def: FacetDef<WorkStream> = buildStreamFacet();
-    expect(def.valueOf(stream({ build: null }))).toBe(FACET_NONE);
-    expect(def.valueOf(stream({ build: '264.9' }))).toBe('264');
+    expect(def.valueOf(stream({ targetBuild: null }))).toBe(FACET_NONE);
+    expect(def.valueOf(stream({ targetBuild: '264.9' }))).toBe('264');
   });
 });
 

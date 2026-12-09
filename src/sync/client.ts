@@ -3,7 +3,7 @@
 // transport can be slotted in without touching app code.
 
 import type { ConnectorType, ReleaseConnector } from '../types';
-import type { ConnectorItemType, ConnectorMeta, CreateItemRequest, MappedItem, MappedRelease, PushItemChange, PushResult, TeamSyncPayload, ValidateResult } from '@release-tracker/sync-contract';
+import type { ConnectorItemType, ConnectorMeta, CreateItemRequest, MappedItem, PushItemChange, PushResult, TeamSyncPayload, ValidateResult } from '@release-tracker/sync-contract';
 
 // Wire types come from the app-owned Sync Contract; re-export so app code can keep
 // importing them from the client module.
@@ -33,9 +33,6 @@ export interface SyncClient {
    *  `connector.config`. Only call when {@link supportsTeamSync} holds for this
    *  connector's meta; services that predate contract 0.23.0 have no such route. */
   syncTeam(connector: ReleaseConnector): Promise<TeamSyncPayload>;
-  /** POST /releases/sync — fetch + map external data for this release.
-   *  @deprecated since contract 0.23.0 — use {@link syncTeam}. */
-  sync(connector: ReleaseConnector): Promise<MappedRelease>;
   /** POST /releases/push — write locally-dirty writeable fields back to the external system. */
   push(connector: ReleaseConnector, changes: PushItemChange[]): Promise<PushResult>;
   /** POST /releases/items — create a work item; returns it mapped for reconciliation. */
@@ -73,13 +70,6 @@ export class HttpSyncClient implements SyncClient {
 
   syncTeam(connector: ReleaseConnector): Promise<TeamSyncPayload> {
     return this.json<TeamSyncPayload>('/teams/sync', {
-      method: 'POST',
-      body: JSON.stringify({ connector }),
-    });
-  }
-
-  sync(connector: ReleaseConnector): Promise<MappedRelease> {
-    return this.json<MappedRelease>('/releases/sync', {
       method: 'POST',
       body: JSON.stringify({ connector }),
     });

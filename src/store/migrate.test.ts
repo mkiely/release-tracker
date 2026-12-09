@@ -3,7 +3,7 @@ import { migrate as runMigrate, stampBlockedSince, stampSprintReadings, stampSpr
 import type { PersistedState } from './migrate';
 import { selReleases } from './selectors';
 import { SCHEMA_VERSION, type AppState, type LegacyAppState } from '../types';
-import { aRelease, aSprint, aState, aTeamOf, anItem } from '../test/factories';
+import { aRelease, aSprint, aState, aStream, aTeamOf, anItem } from '../test/factories';
 
 /** Every step up to v33 ends with the data parked for the seed choice (v34), and
  *  these tests are about what each step left — so they read the parked v33 shape:
@@ -369,18 +369,15 @@ describe('migrate — v11 → current', () => {
     expect(migrate(v11)?.version).toBe(SCHEMA_VERSION);
   });
 
-  it('adds build: null to work streams that lack it (treated as native)', () => {
-    const next = migrate(v11)!;
-    expect(next.releases[0].workStreams[0].build).toBeNull();
-  });
-
-  it('preserves an existing build value', () => {
+  // v12 added a stream `build`; v35 dropped it again (team sync), so whatever this
+  // step wrote never reaches the current shape.
+  it('ends with no stream build, whether or not one was stored', () => {
+    expect(removed(migrate(v11)!.releases[0].workStreams[0], 'build')).toBeUndefined();
     const withBuild = {
       ...v11,
       releases: [{ ...v2Release(), workStreams: [{ id: 'ws1', name: 'API', externalId: null, engineersRequired: null, build: 'Orion 1.5' }] }],
     };
-    const next = migrate(withBuild)!;
-    expect(next.releases[0].workStreams[0].build).toBe('Orion 1.5');
+    expect(removed(migrate(withBuild)!.releases[0].workStreams[0], 'build')).toBeUndefined();
   });
 });
 
@@ -976,5 +973,37 @@ describe('migrate v32 → v33 (blockedSinceISO)', () => {
     expect(migrate(v32('Blocked', 'In Progress'))!.items[0].blockedSinceISO).toBeNull();
     expect(migrate(v32('In Progress', 'Blocked'))!.items[0].blockedSinceISO).toBeNull();
     expect(migrate(v32('Blocked', null))!.version).toBe(SCHEMA_VERSION);
+  });
+});
+
+describe('migrate v34 → v35 (team sync drops WorkStream.build)', () => {
+  // A stream's `build` meant "carried in from a prior build" — the release-scoped
+  // idea team sync replaces with targetBuild. It goes from the teams' plans AND from
+  // the releases still parked for the seed choice, which become plans later.
+  const withBuild = (build: string) => ({ ...aStream({ id: 'ws1', name: 'API' }), build });
+  const v34 = (): PersistedState => {
+    const st = aState({ releases: [aRelease({ workStreams: [withBuild('264') as never] })] });
+    return { ...st, version: 34 } as unknown as PersistedState;
+  };
+
+  it("drops build from each team's streams and keeps targetBuild", () => {
+    const next = runMigrate(v34())!;
+    expect(next.version).toBe(SCHEMA_VERSION);
+    const ws = next.teams[0].workStreams[0];
+    expect(removed(ws, 'build')).toBeUndefined();
+    expect(ws.targetBuild).toBeNull();
+    expect(ws.name).toBe('API');
+  });
+
+  it('drops build from the streams of releases parked for the seed choice', () => {
+    const parked = { ...v34(), teams: [], awaitingSeed: { teams: [], releases: [aRelease({ workStreams: [withBuild('Orion 1.5') as never] })], items: [] } };
+    const next = runMigrate(parked as unknown as PersistedState)!;
+    expect(removed(next.awaitingSeed!.releases[0].workStreams[0], 'build')).toBeUndefined();
+  });
+
+  it('leaves a current-version store untouched, and refuses a newer one', () => {
+    const current = aState({});
+    expect(runMigrate(current as unknown as PersistedState)).toBe(current);
+    expect(runMigrate({ ...current, version: SCHEMA_VERSION + 1 } as unknown as PersistedState)).toBeNull();
   });
 });

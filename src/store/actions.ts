@@ -24,10 +24,10 @@ import {
 } from '../types';
 import { nowISO, todayISO, uid } from '../lib/dates';
 import { seed } from '../lib/seed';
-import { applyCreatedItem, applySync } from '../sync/applySync';
+import { applyCreatedItem, applyTeamSync } from '../sync/applySync';
 import { buildCreateRequest, buildPushChanges } from '../sync/push';
 import { allWriteableLocalFields, canonicalBaseline, writeableLocalFieldsForItem } from '../lib/connectorFields';
-import { SyncValidationError, syncClient } from '../sync/client';
+import { SyncValidationError, supportsTeamSync, syncClient } from '../sync/client';
 import type { SyncResult } from '../sync/schema';
 import type { SharePayload } from '../lib/shareRelease';
 import { planOf } from '../lib/plan';
@@ -347,7 +347,7 @@ export function createActions(ctx: ActionContext): Actions {
 
     createWorkStream: (releaseId, name) => {
       if (!release(releaseId)) return null;
-      const ws: WorkStream = { id: uid('ws'), name: name || 'Untitled stream', externalId: null, engineersRequired: null, planningState: 'open', muted: false, targetBuild: null, build: null, externalUrl: null, attributes: {} };
+      const ws: WorkStream = { id: uid('ws'), name: name || 'Untitled stream', externalId: null, engineersRequired: null, planningState: 'open', muted: false, targetBuild: null, externalUrl: null, attributes: {} };
       commit((d) => {
         d.teams = d.teams.map((r) =>
           r.id === releaseId ? { ...r, workStreams: [...r.workStreams, ws] } : r,
@@ -562,12 +562,22 @@ export function createActions(ctx: ActionContext): Actions {
         // Fetch the connector's writeable field list so dirty-aware pull knows what to preserve.
         const connectors = await syncClient.listConnectors();
         const meta = connectors.find((c) => c.type === r.connector!.type);
+        // Team sync is the only pull since schema v35. A service that predates it
+        // (contract < 0.23.0) has no /teams/sync; say so plainly rather than fall
+        // back to the release-scoped pull, which can't supply builds or targets.
+        if (!supportsTeamSync(meta)) {
+          throw new Error(
+            meta
+              ? `The ${meta.label} connector doesn't support team sync. Update the sync service.`
+              : `No "${r.connector.type}" connector is available from the sync service.`,
+          );
+        }
         const writeableItemFields = [...allWriteableLocalFields(meta?.itemTypes)];
 
-        const mapped = await syncClient.sync(r.connector);
+        const payload = await syncClient.syncTeam(r.connector);
         // Sprints underway in the synced data are stamped by the store as this is
         // written (store.ts `replace`), like every other write.
-        const { next, result } = applySync(ctx.snapshot(), releaseId, mapped, writeableItemFields);
+        const { next, result } = applyTeamSync(ctx.snapshot(), releaseId, payload, writeableItemFields);
         const at = stamp();
         next.meta = { ...next.meta, lastSyncISO: at };
         next.teams = next.teams.map((rel) =>

@@ -2,8 +2,9 @@
 // `useStore(...)` selector (reactive) and against a plain snapshot (tests, async
 // flows) alike — there is no separate "read the store outside React" path.
 
-import type { AppState, Release, Team, WorkItem } from '../types';
+import type { AppState, Build, Release, Team, WorkItem } from '../types';
 import { hasPlan, planOf } from '../lib/plan';
+import { todayISO } from '../lib/dates';
 
 /** The team with this id, or undefined. */
 export const selTeam = (s: AppState, id: string | undefined): Team | undefined =>
@@ -13,19 +14,21 @@ export { planOf };
 
 // Memoised per team object: the store replaces a team only when it changes, so the
 // view keeps a stable identity across renders, and a `useStore(selRelease)` doesn't
-// see a new object (and re-render) on every unrelated store update.
-const plans = new WeakMap<Team, Release>();
+// see a new object (and re-render) on every unrelated store update. The view also
+// depends on the build catalog (stream deadlines) and on the date (a build freezing
+// overnight moves a missed stream to the next build), so either changing rebuilds it.
+const plans = new WeakMap<Team, { builds: readonly Build[]; today: string; plan: Release }>();
 
 /** The plan of the team with this id, as a release view; undefined when there is
  *  no such team. */
 export const selRelease = (s: AppState, id: string | undefined): Release | undefined => {
   const team = selTeam(s, id);
   if (!team) return undefined;
-  let plan = plans.get(team);
-  if (!plan) {
-    plan = planOf(team);
-    plans.set(team, plan);
-  }
+  const today = todayISO();
+  const hit = plans.get(team);
+  if (hit && hit.builds === s.builds && hit.today === today) return hit.plan;
+  const plan = planOf(team, today, s.builds);
+  plans.set(team, { builds: s.builds, today, plan });
   return plan;
 };
 
@@ -42,11 +45,11 @@ export const selItemsFor = (s: AppState, teamId: string): WorkItem[] =>
 export const selItemsForStream = (s: AppState, teamId: string, wsId: string): WorkItem[] =>
   s.items.filter((i) => i.teamId === teamId && i.workStreamId === wsId);
 
-/** Unassigned = on this plan's own build (build === null, i.e. not carried in from
- *  a prior build) but not yet organized into a work stream. Carried-in items
- *  without a stream are NOT unassigned — they surface via the backlog. */
+/** Unassigned = on the team's plan but not yet organized into a work stream. (Before
+ *  team sync it also required the plan's own build, to leave out items carried in
+ *  from a prior release; a team's plan doesn't end, so nothing is carried.) */
 export const selUnassignedItems = (s: AppState, teamId: string): WorkItem[] =>
-  s.items.filter((i) => i.teamId === teamId && i.workStreamId === null && i.build === null);
+  s.items.filter((i) => i.teamId === teamId && i.workStreamId === null);
 
 /** Backlog = every incomplete item on the plan (the team's remaining work),
  *  regardless of build or work-stream assignment. */

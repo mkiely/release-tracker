@@ -15,7 +15,7 @@ import type { ExportScope } from '../store/exportScope';
  * preference can never silently export an empty release.
  *
  * Muted streams are subtracted from whatever the scope selects, including
- * 'all-builds' — muting is not a fourth scope but a property of the stream, so it
+ * 'all' — muting is not a fourth scope but a property of the stream, so it
  * holds regardless of which scope the user picked (see WorkStream.muted). This is
  * the single place that rule is applied: both consumers read their stream set from
  * here, so neither can drift from the other.
@@ -27,12 +27,10 @@ export function scopeStreamIds(
 ): ReadonlySet<string> | undefined {
   const scoped = ((): ReadonlySet<string> | undefined => {
     switch (scope) {
-      case 'all-builds':
+      case 'all':
         return undefined;
       case 'filters':
         return facetVisibleIds;
-      case 'current-build':
-        return new Set(workStreams.filter((ws) => ws.build == null).map((ws) => ws.id));
     }
   })();
   return withoutMuted(scoped, workStreams);
@@ -54,24 +52,20 @@ function withoutMuted(
 export function scopeLabel(scope: ExportScope, streamCount: number): string {
   const streams = `${streamCount} stream${streamCount === 1 ? '' : 's'}`;
   switch (scope) {
-    case 'all-builds':
-      return `all builds (${streams})`;
+    case 'all':
+      return `all work streams (${streams})`;
     case 'filters':
       return `current filters (${streams})`;
-    case 'current-build':
-      return `current build only (${streams})`;
   }
 }
 
 /** Short label for the menu option itself, without the count. */
 export function scopeOptionLabel(scope: ExportScope): string {
   switch (scope) {
-    case 'all-builds':
-      return 'All builds';
+    case 'all':
+      return 'All work streams';
     case 'filters':
       return 'Match current filters';
-    case 'current-build':
-      return 'Current build only';
   }
 }
 

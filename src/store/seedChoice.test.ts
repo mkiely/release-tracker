@@ -170,7 +170,7 @@ describe('adoptSeedChoice', () => {
     FacetPrefs.set('a', 'build', ['264.3']);
     FacetPrefs.set('a:backlog', 'status', ['Blocked']);
     FacetPrefs.set('b', 'build', ['999']);
-    ExportScopePrefs.set('a', 'all-builds');
+    ExportScopePrefs.set('a', 'filters');
     const state = aState({ teams: [], awaitingSeed: parked({ releases: [rel('a', '2026-01-05'), rel('b', '2026-04-13')] }) });
 
     adoptSeedChoice(state, { team_core: 'a' });
@@ -180,6 +180,6 @@ describe('adoptSeedChoice', () => {
     expect(FacetPrefs.get('a')).toEqual({});
     // The release left behind keeps its own (harmless; nothing reads it any more).
     expect(FacetPrefs.get('b')).toEqual({ build: ['999'] });
-    expect(ExportScopePrefs.get('team_core', false)).toBe('all-builds');
+    expect(ExportScopePrefs.get('team_core', true)).toBe('filters');
   });
 });

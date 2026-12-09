@@ -97,20 +97,21 @@ describe('selItemsForStream', () => {
 });
 
 describe('selUnassignedItems', () => {
-  // Unassigned = native to this release's build (build === null) AND no work stream.
-  it('returns only native items without a work stream', () => {
+  // Unassigned = on this team's plan with no work stream. The build an item landed
+  // in no longer matters (schema v35): nothing is "carried in" to a team's plan.
+  it('returns the team\'s items without a work stream, whatever build they landed in', () => {
     const items = [
-      { ...item('i1', 'r1'), workStreamId: null },                       // native, no stream — unassigned
-      item('i2', 'r1', 'ws1'),                                          // native, in a stream — not unassigned
-      { ...item('i3', 'r1'), workStreamId: null, build: '263' },        // carried-in, no stream — not unassigned
-      { ...item('i4', 'r2'), workStreamId: null },                      // other release
+      { ...item('i1', 'r1'), workStreamId: null },                       // no stream — unassigned
+      item('i2', 'r1', 'ws1'),                                          // in a stream — not unassigned
+      { ...item('i3', 'r1'), workStreamId: null, build: '263' },        // landed in 263, no stream — unassigned
+      { ...item('i4', 'r2'), workStreamId: null },                      // other team
     ];
     const result = selUnassignedItems(state({ items }), 'r1');
-    expect(result.map((i) => i.id)).toEqual(['i1']);
+    expect(result.map((i) => i.id)).toEqual(['i1', 'i3']);
   });
 
-  it('returns empty when every native item has a stream', () => {
-    const items = [item('i1', 'r1', 'ws1'), { ...item('i2', 'r1'), workStreamId: null, build: '263.1' }];
+  it('returns empty when every item has a stream', () => {
+    const items = [item('i1', 'r1', 'ws1'), item('i2', 'r1', 'ws2')];
     expect(selUnassignedItems(state({ items }), 'r1')).toHaveLength(0);
   });
 });

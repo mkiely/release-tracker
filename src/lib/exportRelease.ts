@@ -14,6 +14,7 @@ import { fmtShort, todayISO } from './dates';
 import { planById } from './plan';
 import {
   effectiveStreamCodeFreeze,
+  streamFreezeSource,
   eventsIn,
   sprintVel,
   streamForecast,
@@ -93,9 +94,11 @@ export function releaseToTSV(
 
     const healthLine = `${h.itemCount} items · ${h.pct}% done (${h.donePts}/${h.totalPts}pt) · ${h.remainingPts}pt rem${h.blockedPts > 0 ? ` · ${h.blockedPts}pt blocked` : ''}`;
 
-    // Effective freeze date for this stream: its own override wins, else the release's.
-    // Surfaces the cutoff the forecast/runway lines above are already computed against.
-    const freezeLine = `Code freeze: ${fmtShort(effectiveStreamCodeFreeze(release, ws ?? null))}${ws?.codeFreezeISO ? ' (stream override)' : ''}`;
+    // Effective freeze date for this stream, down the deadline ladder, and where it
+    // came from unless it's the release default. Surfaces the cutoff the
+    // forecast/runway lines above are already computed against.
+    const source = streamFreezeSource(release, ws ?? null);
+    const freezeLine = `Code freeze: ${fmtShort(effectiveStreamCodeFreeze(release, ws ?? null))}${source === 'release default' ? '' : ` (${source})`}`;
 
     let forecastLine = `Forecast: ${forecast.verdict}`;
     if (forecast.verdict === 'at-risk') {
@@ -134,8 +137,8 @@ export function releaseToTSV(
     ...visibleWorkStreams.map((ws) => ({ name: ws.name, matchId: ws.id })),
   ];
   if (unassignedItems.length > 0) {
-    // Catch-all for every streamless item (native and carried-in alike), so the
-    // export stays complete — broader than the app's Unassigned view, hence the label.
+    // Catch-all for every streamless item, so the export stays complete — the
+    // app's Unassigned view, under the export's own label.
     streamsToExport.push({ name: 'No stream', matchId: null });
   }
 

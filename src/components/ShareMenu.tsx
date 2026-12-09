@@ -7,7 +7,7 @@ import { useShareReleaseLink } from './ShareButton';
 import { useSummaryLink } from './SummaryLinkButton';
 
 /** The scopes offered, in menu order. */
-const SCOPES: ExportScope[] = ['current-build', 'all-builds', 'filters'];
+const SCOPES: ExportScope[] = ['all', 'filters'];
 
 /**
  * The "get data out" group in the release-view header: the connector share link,
@@ -57,12 +57,7 @@ export function ShareMenu({
     // while facets are actually narrowing the view.
     visible: s !== 'filters' || facetsActive,
     onSelect: () => onSetScope(s),
-    title:
-      s === 'current-build'
-        ? 'Work streams native to this release (the build facet’s “Current Build”)'
-        : s === 'all-builds'
-          ? 'Every work stream, including any carried in from a prior build'
-          : 'Whatever the active stream filters currently select',
+    title: s === 'all' ? 'Every work stream on the plan, except muted ones' : 'Whatever the active stream filters currently select',
   }));
 
   return (

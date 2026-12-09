@@ -106,7 +106,6 @@ export function aStream(over: Partial<WorkStream> = {}): WorkStream {
     planningState: 'open',
     muted: false,
     targetBuild: null,
-    build: null,
     externalUrl: null,
     attributes: {},
     ...over,

@@ -45,31 +45,32 @@ describe('seed', () => {
     const releases = selReleases(state);
     const { items } = state;
     const nexus = releases.find((r) => r.id === 'team_integrations')!;
-    const carriedStreamIds = new Set(nexus.workStreams.filter((w) => w.build !== null).map((w) => w.id));
-    // Patches sit in native streams; exclude items belonging to a carried-in stream.
+    const carriedStreamIds = new Set(nexus.workStreams.filter((w) => w.name === 'Beta 2 Carryover').map((w) => w.id));
+    // Patches sit in the 1.0 streams; exclude the Beta 2 stream's own items.
     const patches = items.filter(
       (i) => i.teamId === 'team_integrations' && i.build === 'Nexus Beta 2' && !carriedStreamIds.has(i.workStreamId ?? ''),
     );
     expect(patches).toHaveLength(3);
   });
 
-  it('seeds a carried-in (off-build) work stream with items on the nexus release', () => {
+  it('seeds a build catalog, and Nexus streams covering each deadline case', () => {
     const state = seed();
-    const releases = selReleases(state);
-    const { items } = state;
-    const nexus = releases.find((r) => r.id === 'team_integrations')!;
-    const carried = nexus.workStreams.filter((w) => w.build !== null);
-    expect(carried).toHaveLength(1);
-    expect(carried[0].build).toBe('Nexus Beta 2');
-    expect(items.filter((i) => i.workStreamId === carried[0].id)).toHaveLength(2);
+    const labels = new Set(state.builds.map((b) => b.label));
+    const nexus = selReleases(state).find((r) => r.id === 'team_integrations')!;
+    const deadline = (name: string) => nexus.buildDeadlines?.[nexus.workStreams.find((w) => w.name === name)!.id];
+    // Every declared target is in the catalog — nothing warns.
+    for (const ws of nexus.workStreams) if (ws.targetBuild) expect(labels.has(ws.targetBuild)).toBe(true);
+    // On target: Data Ingestion aims at 1.0 and gets 1.0's freeze, which is the plan's.
+    expect(deadline('Data Ingestion')).toMatchObject({ build: 'Nexus 1.0', missed: null, dateISO: nexus.codeFreezeISO });
+    // Missed: Beta 2 froze with work left, so the stream tracks Beta 2.1.
+    expect(deadline('Beta 2 Carryover')).toMatchObject({ build: 'Nexus Beta 2.1', missed: 'Nexus Beta 2' });
+    // No target: no build deadline at all.
+    expect(deadline('Reporting & Analytics')).toBeUndefined();
+    expect(state.items.filter((i) => i.workStreamId === nexus.workStreams.find((w) => w.name === 'Beta 2 Carryover')!.id)).toHaveLength(2);
   });
 
-  it('every work stream has a build field; native streams are build: null', () => {
-    const state = seed();
-    const releases = selReleases(state);
-    for (const r of releases) for (const ws of r.workStreams) expect('build' in ws).toBe(true);
-    const demo = releases.find((r) => r.id === 'team_core')!;
-    expect(demo.workStreams.every((w) => w.build === null)).toBe(true);
+  it('no stream in any demo carries the retired build field', () => {
+    for (const r of selReleases(seed())) for (const ws of r.workStreams) expect('build' in ws).toBe(false);
   });
 
   it('all items with a non-null build belong to an expected build label', () => {

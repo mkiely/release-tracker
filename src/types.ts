@@ -2,6 +2,7 @@
 // migration step in store/migrate.ts and a SCHEMA_VERSION bump.
 
 import type { ConnectorItemType, FieldSpec, StatusDef } from './sync/schema';
+import type { BuildDeadline } from './lib/buildDeadline';
 
 export const STATUSES = ['Not Started', 'In Progress', 'Under Review', 'Blocked', 'Complete'] as const;
 export type Status = (typeof STATUSES)[number];
@@ -15,7 +16,7 @@ export type AttrValue = string | number | boolean | null;
 export const WORKDAYS = 10;
 export const SPRINT_LEN_DAYS = 14;
 export const DEFAULT_SPRINT_COUNT = 8;
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 35;
 
 /** Sync-time snapshot of a connector's vocabulary: its item-type catalog, its
  *  status vocabulary (native workflow states mapped to canonical categories),
@@ -101,8 +102,8 @@ export interface Team extends Roster {
 
 /** One build in the organization's catalog: a labelled check-in deadline that work
  *  streams aim at (WorkStream.targetBuild) and items land in (WorkItem.build).
- *  Connector-owned; the app never edits a build. Empty until team sync supplies it
- *  (Phase 2 of docs/team-timeline.md). */
+ *  Connector-owned and shared by every team; the app never edits a build. Upserted
+ *  by externalId on each team sync. */
 export interface Build {
   externalId: string | null;
   label: string;
@@ -154,15 +155,11 @@ export interface WorkStream {
    */
   muted: boolean;
   /** Connector-owned: label of the build this stream is aiming at (a Build.label),
-   *  the plan its deadline comes from. A target, not a container: a stream stays on
-   *  the team's plan until its work is complete, whatever its target. null = no
-   *  declared target. Always null until team sync (Phase 2) supplies it. */
+   *  the plan its deadline comes from (lib/buildDeadline.ts). A target, not a
+   *  container: a stream stays on the team's plan until its work is complete,
+   *  whatever its target. null = no declared target. Set by team sync (external
+   *  wins); distinct from WorkItem.build, which is where work actually landed. */
   targetBuild: string | null;
-  /** Connector-owned provenance: the build/release this stream was carried in from,
-   *  when it differs from this release. null = native to this release. Drives the
-   *  "on-build only" lens (hide carried-in streams). Mirrors WorkItem.build; set by
-   *  sync (external wins), null for locally-created streams. */
-  build: string | null;
   /** Connector-owned deep link: absolute URL to this work stream (epic) in the
    *  external system, opened in a new tab. Set by sync (external wins), null for
    *  locally-created streams or when the backend exposes no addressable page. */
@@ -304,6 +301,10 @@ export interface SyncStatus {
  * migration and the seed-choice screen read.
  */
 export interface Release {
+  /** View-only (lib/plan.ts): each stream's deadline from its target build, keyed by
+   *  stream id; a stream with none is absent. Resolved once per view from the build
+   *  catalog, so derivations needn't take the catalog. Never stored. */
+  buildDeadlines?: Readonly<Record<string, BuildDeadline>>;
   id: string;
   name: string;
   startISO: string;
