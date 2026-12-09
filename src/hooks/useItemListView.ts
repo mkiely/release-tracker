@@ -28,8 +28,8 @@ import type { Release, Team, WorkItem } from '../types';
  *                   table adds a Work Stream column and stream/build/assignee
  *                   facets; Complete is omitted from the status facet because
  *                   the list holds none by construction.
- *  - 'unassigned' — items on this release's build not yet organized into a
- *                   work stream (build === null && workStreamId === null).
+ *  - 'unassigned' — items on the plan not yet organized into a work stream
+ *                   (workStreamId === null).
  */
 export type ItemListVariant = 'backlog' | 'unassigned';
 

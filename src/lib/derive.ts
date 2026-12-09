@@ -213,10 +213,23 @@ export type HealthVerdict = 'on-track' | 'at-risk' | 'complete' | 'no-work' | 'u
 export const effectiveCodeFreeze = (release: Release): string =>
   release.codeFreezeISO ?? release.sprints[release.sprints.length - 1]?.endISO ?? release.startISO;
 
-/** Effective code freeze for one work stream: its own override wins (when set),
- *  else the release's effective freeze. `ws` is null for the Unassigned bucket. */
+/** Effective code freeze for one work stream, down the deadline ladder
+ *  (lib/buildDeadline.ts): its own override; else its target build's freeze (or the
+ *  next build in the line, if it missed the target), as the plan view resolved it;
+ *  else the plan-wide freeze. `ws` is null for the Unassigned bucket, which has no
+ *  target and takes the plan-wide freeze. */
 export const effectiveStreamCodeFreeze = (release: Release, ws: WorkStream | null): string =>
-  ws?.codeFreezeISO ?? effectiveCodeFreeze(release);
+  ws?.codeFreezeISO ?? (ws && release.buildDeadlines?.[ws.id]?.dateISO) ?? effectiveCodeFreeze(release);
+
+/** Where a stream's effective freeze comes from, in words: the rung of the ladder
+ *  {@link effectiveStreamCodeFreeze} stopped on. For the readouts that print the
+ *  date ("Dec 13 (build 264.3)"). */
+export function streamFreezeSource(release: Release, ws: WorkStream | null): string {
+  if (ws?.codeFreezeISO != null) return 'stream override';
+  const bd = ws ? release.buildDeadlines?.[ws.id] : undefined;
+  if (bd) return bd.missed ? `missed ${bd.missed}, tracking ${bd.build}` : `build ${bd.build}`;
+  return 'release default';
+}
 
 /** Fractional sprint-index x-position of a date across a release's sprints, for the
  *  burndown chart's freeze marker and burn boundary: `i` at the left edge of sprint i,
@@ -330,8 +343,12 @@ export const streamCapacityCtx = (
   ws: WorkStream | null,
   baseCtx: ReleaseCapacity,
   today: string = todayISO(),
-): ReleaseCapacity =>
-  ws?.codeFreezeISO != null ? releaseCapacity(release, team, today, effectiveStreamCodeFreeze(release, ws)) : baseCtx;
+): ReleaseCapacity => {
+  // A stream whose deadline differs from the plan-wide one — its own override, or a
+  // build deadline — gets its own capacity window; the rest share `baseCtx`.
+  const freeze = effectiveStreamCodeFreeze(release, ws);
+  return freeze !== effectiveCodeFreeze(release) ? releaseCapacity(release, team, today, freeze) : baseCtx;
+};
 
 // ── Whole-release ledger (retrospective) ────────────────────────────────────
 // Every capacity figure above measures what is LEFT: remaining sprints against

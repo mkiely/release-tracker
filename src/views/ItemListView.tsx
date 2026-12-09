@@ -54,7 +54,7 @@ export function ItemListView(props: ItemListViewProps) {
     ? 'No items match the current filters.'
     : variant === 'backlog'
       ? 'Backlog is clear — no incomplete work in this release.'
-      : 'No unassigned items — all work on this build has been organized into streams.';
+      : 'No unassigned items — all work has been organized into streams.';
 
   const streamNameById = new Map(r.workStreams.map((ws) => [ws.id, ws.name]));
   const streamOf = showStreamColumn

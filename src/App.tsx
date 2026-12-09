@@ -6,7 +6,7 @@
 //   /releases/:id/sprints/:sprintId → Sprint view
 //   /releases/:id/streams/:wsId     → Work Stream view
 //   /releases/:id/backlog           → every incomplete item in the release
-//   /releases/:id/unassigned        → native-build items with no work stream
+//   /releases/:id/unassigned        → items with no work stream
 // The browser URL persists routing across reloads.
 //
 // Since schema v34 a release id is a team id (the team owns the plan). Until the

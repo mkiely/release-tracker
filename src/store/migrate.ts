@@ -49,9 +49,41 @@ export type PersistedState = { version: number } & Record<string, unknown>;
 /** Migrate a persisted state forward to the current SCHEMA_VERSION. Returns null
  *  if the stored shape is too old or unknown to upgrade safely. */
 export function migrate(persisted: PersistedState): AppState | null {
-  // A store already at v34 or later is not a legacy shape; every step below is.
-  if (persisted.version >= 34) return persisted.version === SCHEMA_VERSION ? (persisted as unknown as AppState) : null;
+  if (persisted.version === SCHEMA_VERSION) return persisted as unknown as AppState;
+  if (persisted.version > SCHEMA_VERSION) return null;
 
+  // Through v33 the store was release-scoped; those steps live in migrateLegacy and
+  // end at v34, the first team-scoped shape. Every step from v34 on reads AppState.
+  let s: AppState | null = persisted.version === 34 ? (persisted as unknown as AppState) : migrateLegacy(persisted);
+  if (!s) return null;
+
+  // v34 → v35: team sync. A stream's `build` meant "carried in from a prior
+  // release", which has no meaning once a team's plan doesn't end: nothing is
+  // carried. Its successor is `targetBuild` (already present, null until the first
+  // team sync supplies it). Parked releases lose it too, so whichever one becomes a
+  // team's seed arrives in the current shape.
+  if (s.version === 34) {
+    const dropBuild = (ws: WorkStream): WorkStream => {
+      const { build: _build, ...rest } = ws as WorkStream & { build?: unknown };
+      return rest;
+    };
+    s = {
+      ...s,
+      version: 35,
+      teams: s.teams.map((t) => ({ ...t, workStreams: t.workStreams.map(dropBuild) })),
+      awaitingSeed: s.awaitingSeed && {
+        ...s.awaitingSeed,
+        releases: s.awaitingSeed.releases.map((r) => ({ ...r, workStreams: r.workStreams.map(dropBuild) })),
+      },
+    };
+  }
+
+  return s.version === SCHEMA_VERSION ? s : null;
+}
+
+/** The release-scoped steps, v1 → v34. Returns the v34 store (its releases parked
+ *  for the seed choice), or null for a shape too old or unknown to upgrade. */
+function migrateLegacy(persisted: PersistedState): AppState | null {
   // Steps through v33 read the release-scoped shape (LegacyAppState) plus legacy();
   // the input is only loosely typed at the boundary because that is where the
   // uncertainty is.
@@ -509,6 +541,8 @@ export function migrate(persisted: PersistedState): AppState | null {
   // start empty. store/seedChoice.ts finishes the move once a choice is made
   // (automatically, when there is nothing to choose).
   if (s.version === 33) {
+    // Typed as the current AppState for the steps after it; the one field v34 has
+    // that v35 dropped (WorkStream.build) rides along untyped until the v35 step.
     return {
       version: 34,
       teams: [],

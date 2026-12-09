@@ -9,14 +9,18 @@
 //
 // Pure, like the rest of lib/: the store's selectors memoise on top of it.
 
-import type { AppState, Release, Team } from '../types';
+import type { AppState, Build, Release, Team } from '../types';
+import { buildDeadlines } from './buildDeadline';
 import { todayISO } from './dates';
 
-/** The plan of `team`, as a release view. `startISO` is where the calendar begins;
- *  a team with no sprints yet has no calendar and reads as starting `today`, so the
- *  question never goes blank. */
-export function planOf(team: Team, today: string = todayISO()): Release {
+/** The plan of `team`, as a release view, with each stream's build deadline
+ *  resolved against the catalog as of `today` (lib/buildDeadline.ts). `startISO` is
+ *  where the calendar begins; a team with no sprints yet has no calendar and reads
+ *  as starting `today`, so the question never goes blank. */
+export function planOf(team: Team, today: string = todayISO(), builds: readonly Build[] = []): Release {
+  const deadlines = buildDeadlines(team.workStreams, builds, today);
   return {
+    ...(Object.keys(deadlines).length ? { buildDeadlines: deadlines } : {}),
     id: team.id,
     name: team.name,
     startISO: team.sprints[0]?.startISO ?? today,
@@ -40,7 +44,7 @@ export function planOf(team: Team, today: string = todayISO()): Release {
 export const hasPlan = (team: Team): boolean => team.sprints.length > 0 || team.connector !== null;
 
 /** The plan of the team with this id, or undefined. */
-export function planById(state: AppState, teamId: string): Release | undefined {
+export function planById(state: AppState, teamId: string, today: string = todayISO()): Release | undefined {
   const team = state.teams.find((t) => t.id === teamId);
-  return team && planOf(team);
+  return team && planOf(team, today, state.builds);
 }

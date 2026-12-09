@@ -16,6 +16,7 @@
 
 import {
   SPRINT_LEN_DAYS,
+  type Build,
   type ItemType,
   type PlanningState,
   type Release,
@@ -53,8 +54,8 @@ interface EdgeCase {
   engineersRequired: number | null;
   planningState?: PlanningState;
   muted?: boolean;
-  /** Non-null marks the stream as carried in from a prior build. */
-  build?: string | null;
+  /** The build the stream aims at (a label from {@link edgeCaseBuilds}). */
+  targetBuild?: string | null;
   /** Points per generated item. `null` exercises the unestimated path, where a
    *  stream has real work but nothing measurable. */
   points?: number | null;
@@ -135,11 +136,11 @@ const EDGE_CASES: EdgeCase[] = [
     statuses: ['Not Started'],
   },
   {
-    name: 'Carried In 0.9',
-    covers: 'Off-build stream: the build facet, and the current-build export scope excluding it.',
+    name: 'Missed Target 0.9',
+    covers: 'A stream whose target build froze with work left: it tracks the next build in the line (Edge 0.9.1), and the target-build facet.',
     occupancy: '....11..',
     engineersRequired: null,
-    build: 'Edge 0.9',
+    targetBuild: 'Edge 0.9',
     points: 3,
     statuses: ['In Progress', 'Not Started'],
   },
@@ -197,6 +198,16 @@ export const EDGE_TEAM_ID = 'team_edge';
  * `todayISO` anchors it so sprint 5 is active — mid-release, with elapsed sprints
  * behind (for velocity attainment) and unplanned ones ahead (for the runway).
  */
+/** The edge cases' build line: 'Edge 0.9' froze two sprints in and retired; its
+ *  patch 'Edge 0.9.1' freezes ten days from today. */
+export function edgeCaseBuilds(todayISO: string): Build[] {
+  const startISO = addDays(todayISO, -(4 * SPRINT_LEN_DAYS + 4));
+  return [
+    { externalId: 'EDG-BLD-0.9', label: 'Edge 0.9', freezeISO: addDays(startISO, 2 * SPRINT_LEN_DAYS - 1), retired: true },
+    { externalId: 'EDG-BLD-0.9.1', label: 'Edge 0.9.1', freezeISO: addDays(todayISO, 10), retired: false },
+  ];
+}
+
 export function buildEdgeCaseRelease(todayISO: string): { release: Release; items: LegacyWorkItem[] } {
   // Land today inside sprint 5, a third of the way through it.
   const startISO = addDays(todayISO, -(4 * SPRINT_LEN_DAYS + 4));
@@ -221,8 +232,7 @@ export function buildEdgeCaseRelease(todayISO: string): { release: Release; item
     engineersRequired: c.engineersRequired,
     planningState: c.planningState ?? 'open',
     muted: c.muted ?? false,
-    targetBuild: null,
-    build: c.build ?? null,
+    targetBuild: c.targetBuild ?? null,
     externalUrl: edgeUrl(`EPIC-EDG-${i + 1}`),
     codeFreezeISO: c.freezeOffsetDays != null ? addDays(startISO, c.freezeOffsetDays) : null,
   }));
@@ -279,7 +289,8 @@ export function buildEdgeCaseRelease(todayISO: string): { release: Release; item
           externalId: key,
           externalUrl: edgeUrl(key),
           assignedMemberId: null,
-          build: c.build ?? null,
+          // Items landed in the build their stream aimed at.
+          build: c.targetBuild ?? null,
           dirtyFields: [],
           itemType: TYPE_POOL[typeI++ % TYPE_POOL.length],
           ...stampsFor(sprint.startISO, nth + streamIdx * 7),

@@ -1,30 +1,31 @@
-// The upsert engine: applies a MappedRelease (from the sync service) onto local
+// The upsert engine: applies a TeamSyncPayload (POST /teams/sync) onto local
 // AppState. Pure and immutable — returns a new state plus a SyncResult tally.
 //
 // Policy (see documents/connector-sync-design.md):
-//  - Match by externalId, scoped to (release × entity type).
+//  - Match by externalId, scoped to (team × entity type); builds are org-level and
+//    match across the whole store.
 //  - External wins: matched synced fields are overwritten.
 //  - Locally-created entities (externalId === null) are never matched or touched.
-//  - No deletion of synced-but-now-missing entities this iteration.
-//  - Sprints depend on the release kind:
-//      · Connector releases (connector !== null): the external system is the
-//        calendar authority. Incoming sprints are created on demand and their
-//        start/end dates are written (external wins). `daysOff` stays app-owned.
-//      · Local releases (connector === null): the fixed grid links by chronological
-//        order, never creates, and keeps owning sprint dates.
+//  - No deletion of synced-but-now-missing entities (no tombstones). A team's plan
+//    has no release boundary, so normal carry-over no longer leaves stale copies.
+//  - The connector is the calendar authority: incoming sprints are created on
+//    demand, and their dates are written (external wins). `daysOff`, the
+//    planned-velocity baseline and the readings stay app-owned. One calendar per
+//    team, so each external sprint has exactly one local sprint.
 //  - Items with an unresolved work stream are skipped + warned; an unresolved or
 //    unset sprint lands the item in the backlog (sprintId null).
 //  - Dirty writeable fields on matched items are preserved (local push pending).
-//  - Team (step 0): since schema v34 the release being synced IS a team's plan
-//    (`releaseId` is the team's id), so mapped.team updates that same team in
-//    place: it takes the external id and name, and members are upserted by
-//    externalId. Velocity is app-owned and never overwritten.
+//  - Team: the payload's team IS the plan's team, updated in place — external id
+//    and name, and members upserted by externalId. Velocity and each member's
+//    nonContributing are app-owned.
+//  - Builds: upserted into the org catalog (AppState.builds) — label, freeze date
+//    and retired are all connector-owned. A stream's `targetBuild` is too.
 
-import type { AppState, ItemType, Member, Release, Sprint, Team, WorkItem, WorkStream } from '../types';
+import type { AppState, Build, ItemType, Member, Release, Sprint, Team, WorkItem, WorkStream } from '../types';
 import { planOf } from '../lib/plan';
 import { uid } from '../lib/dates';
 import { CANONICAL_BY_FIELD, CANONICAL_FIELDS, canonicalBaseline, recomputeDirty, type CanonicalView } from '../lib/connectorFields';
-import type { MappedItem, MappedRelease, SyncResult } from './schema';
+import type { MappedBuild, MappedItem, SyncResult, TeamSyncPayload } from './schema';
 
 /** External-id → local-id lookups for resolving a MappedItem's refs. */
 export interface ExtMaps {
@@ -209,24 +210,47 @@ export function applyCreatedItem(
   return { next: { ...state, items }, item, warning };
 }
 
-export function applySync(
+/** Upsert the org's build catalog. Every field is the connector's; a build the
+ *  payload no longer lists is kept (no tombstones), and `retired` absent means
+ *  open — the contract says absence is never "retired". */
+export function upsertBuilds(builds: readonly Build[], mapped: readonly MappedBuild[], result: SyncResult): Build[] {
+  const out = builds.map((b) => ({ ...b }));
+  for (const m of mapped) {
+    const incoming: Build = {
+      externalId: m.externalId,
+      label: m.fields.label,
+      freezeISO: m.fields.freezeISO ?? null,
+      retired: m.fields.retired ?? false,
+    };
+    const existing = out.find((b) => b.externalId === m.externalId);
+    if (!existing) {
+      out.push(incoming);
+      result.created++;
+    } else if (JSON.stringify(existing) !== JSON.stringify(incoming)) {
+      Object.assign(existing, incoming);
+      result.updated++;
+    } else {
+      result.unchanged++;
+    }
+  }
+  return out;
+}
+
+export function applyTeamSync(
   state: AppState,
-  releaseId: string,
-  mapped: MappedRelease,
+  teamId: string,
+  payload: TeamSyncPayload,
   writeableItemFields: string[] = [],
 ): { next: AppState; result: SyncResult } {
   const result: SyncResult = { created: 0, updated: 0, unchanged: 0, skipped: 0, warnings: [] };
 
-  const planTeam = state.teams.find((t) => t.id === releaseId);
+  const planTeam = state.teams.find((t) => t.id === teamId);
   if (!planTeam) {
-    result.warnings.push(`Team ${releaseId} not found; nothing applied.`);
+    result.warnings.push(`Team ${teamId} not found; nothing applied.`);
     return { next: state, result };
   }
-  const release = planOf(planTeam);
 
-  const isConnector = release.connector !== null;
-
-  // --- 0. Team & members (connector releases only, when team is provided) ---
+  // --- 0. Team & members ---
   const team: Team = { ...planTeam };
   const memberByExt = new Map<string, string>(); // external member id -> local member id
   for (const m of team.members) if (m.externalId) memberByExt.set(m.externalId, m.id);
@@ -238,109 +262,104 @@ export function applySync(
     (team.pendingMemberOverrides ?? []).map((o) => [o.externalId, o.nonContributing] as const),
   );
 
-  if (isConnector && mapped.team) {
-    const mt = mapped.team;
-    // The plan's own team takes the connector's identity and name (external wins on
-    // name, as it always has); velocity and nonContributing stay app-owned.
-    const changed = team.name !== mt.fields.name || team.externalId !== mt.externalId;
-    team.name = mt.fields.name;
-    team.externalId = mt.externalId;
-    if (changed) result.updated++;
-    else result.unchanged++;
+  const mt = payload.team;
+  const teamChanged = team.name !== mt.fields.name || team.externalId !== mt.externalId;
+  team.name = mt.fields.name; // external wins on name; velocity stays app-owned
+  team.externalId = mt.externalId;
+  if (teamChanged) result.updated++;
+  else result.unchanged++;
 
-    // Upsert members into the team.
-    const members: Member[] = team.members.map((m) => ({ ...m }));
-    for (const mm of mt.members) {
-      const existing = members.find((m) => m.externalId === mm.externalId);
-      if (existing) {
-        const memberChanged = existing.name !== mm.fields.name;
-        existing.name = mm.fields.name;
-        // nonContributing is app-owned after creation; the connector's value is only
-        // used as a seed hint when the member is first added (see else branch below).
-        memberByExt.set(mm.externalId, existing.id);
-        if (memberChanged) result.updated++;
-        else result.unchanged++;
-      } else {
-        const m: Member = {
-          id: uid('m'),
-          name: mm.fields.name,
-          externalId: mm.externalId,
-          // A shared override (either direction) wins over the connector's seed hint;
-          // otherwise fall back to the connector value, then to contributing.
-          nonContributing: memberOverrides.get(mm.externalId) ?? mm.fields.nonContributing ?? false,
-        };
-        members.push(m);
-        memberByExt.set(mm.externalId, m.id);
-        result.created++;
-      }
+  const members: Member[] = team.members.map((m) => ({ ...m }));
+  for (const mm of mt.members) {
+    const existing = members.find((m) => m.externalId === mm.externalId);
+    if (existing) {
+      const changed = existing.name !== mm.fields.name;
+      existing.name = mm.fields.name;
+      // nonContributing is app-owned after creation; the connector's value is only
+      // used as a seed hint when the member is first added (see else branch below).
+      memberByExt.set(mm.externalId, existing.id);
+      if (changed) result.updated++;
+      else result.unchanged++;
+    } else {
+      const m: Member = {
+        id: uid('m'),
+        name: mm.fields.name,
+        externalId: mm.externalId,
+        // A shared override (either direction) wins over the connector's seed hint;
+        // otherwise fall back to the connector value, then to contributing.
+        nonContributing: memberOverrides.get(mm.externalId) ?? mm.fields.nonContributing ?? false,
+      };
+      members.push(m);
+      memberByExt.set(mm.externalId, m.id);
+      result.created++;
     }
-    team.members = members;
   }
+  team.members = members;
+  // A one-shot import hint, consumed now that the members it names exist.
+  delete team.pendingMemberOverrides;
 
-  // --- 1. Work streams: match by externalId, else create ---
-  const workStreams: WorkStream[] = release.workStreams.map((ws) => ({ ...ws }));
+  // --- 1. Builds (org-level) ---
+  const builds = upsertBuilds(state.builds, payload.builds, result);
+
+  // --- 2. Work streams: match by externalId, else create ---
+  const workStreams: WorkStream[] = team.workStreams.map((ws) => ({ ...ws }));
   const wsByExt = new Map<string, string>(); // external id -> local workStreamId
-  for (const m of mapped.workStreams) {
+  const knownBuilds = new Set(builds.map((b) => b.label));
+  for (const m of payload.workStreams) {
+    const targetBuild = m.fields.targetBuild ?? null;
+    if (targetBuild !== null && !knownBuilds.has(targetBuild)) {
+      // Kept as sent — the catalog may catch up — but it gives no deadline until then.
+      result.warnings.push(`Work stream "${m.fields.name}" targets build ${targetBuild}, which is not in the build catalog.`);
+    }
     const existing = workStreams.find((ws) => ws.externalId === m.externalId);
     if (existing) {
       const changed =
         existing.name !== m.fields.name ||
-        existing.build !== (m.fields.build ?? null) ||
+        existing.targetBuild !== targetBuild ||
         existing.externalUrl !== (m.fields.url ?? null) ||
         JSON.stringify(existing.attributes ?? {}) !== JSON.stringify(m.attributes ?? {});
-      existing.name = m.fields.name; // external wins on name + build + url + attributes; engineersRequired stays app-owned
-      existing.build = m.fields.build ?? null;
+      // External wins on name, target build, url and attributes; engineersRequired,
+      // planningState, muted and the codeFreezeISO override stay app-owned.
+      existing.name = m.fields.name;
+      existing.targetBuild = targetBuild;
       existing.externalUrl = m.fields.url ?? null;
       existing.attributes = m.attributes ?? {};
       wsByExt.set(m.externalId, existing.id);
       if (changed) result.updated++;
       else result.unchanged++;
     } else {
-      const ws: WorkStream = { id: uid('ws'), name: m.fields.name, externalId: m.externalId, engineersRequired: null, planningState: 'open', muted: false, targetBuild: null, build: m.fields.build ?? null, externalUrl: m.fields.url ?? null, attributes: m.attributes ?? {} };
+      const ws: WorkStream = {
+        id: uid('ws'),
+        name: m.fields.name,
+        externalId: m.externalId,
+        engineersRequired: null,
+        planningState: 'open',
+        muted: false,
+        targetBuild,
+        externalUrl: m.fields.url ?? null,
+        attributes: m.attributes ?? {},
+      };
       workStreams.push(ws);
       wsByExt.set(m.externalId, ws.id);
       result.created++;
     }
   }
 
-  // --- 2. Sprints ---
-  // Connector releases create sprints from external data and take external dates;
-  // local releases link onto the fixed grid in chronological order (never create).
-  const sprints: Sprint[] = release.sprints.map((s) => ({ ...s }));
+  // --- 3. Sprints: the connector owns the calendar ---
+  const sprints: Sprint[] = team.sprints.map((s) => ({ ...s }));
   const sprintByExt = new Map<string, string>(); // external id -> local sprint id
-  for (const s of sprints) {
-    if (s.externalId) sprintByExt.set(s.externalId, s.id); // pre-seed existing links
-  }
-  const incoming = [...mapped.sprints].sort((a, b) =>
-    a.fields.startISO.localeCompare(b.fields.startISO),
-  );
-  for (const m of incoming) {
+  for (const s of sprints) if (s.externalId) sprintByExt.set(s.externalId, s.id);
+  for (const m of payload.sprints) {
     const linked = sprints.find((s) => s.externalId === m.externalId);
     if (linked) {
-      linked.name = m.fields.name; // refresh name on an already-linked sprint
-      if (isConnector) {
-        linked.startISO = m.fields.startISO; // external owns dates for connector releases
-        linked.endISO = m.fields.endISO;
-      }
-      sprintByExt.set(m.externalId, linked.id);
+      const changed = linked.name !== m.fields.name || linked.startISO !== m.fields.startISO || linked.endISO !== m.fields.endISO;
+      linked.name = m.fields.name;
+      linked.startISO = m.fields.startISO;
+      linked.endISO = m.fields.endISO;
+      if (changed) result.updated++;
+      else result.unchanged++;
       continue;
     }
-    if (!isConnector) {
-      // local grid: link onto the next free slot in chronological order, else drop
-      const slot = sprints.find((s) => s.externalId === null);
-      if (!slot) {
-        result.skipped++;
-        result.warnings.push(
-          `No free sprint slot for external sprint "${m.fields.name}" (${m.externalId}); dropped.`,
-        );
-        continue;
-      }
-      slot.externalId = m.externalId;
-      slot.name = m.fields.name;
-      sprintByExt.set(m.externalId, slot.id);
-      continue;
-    }
-    // connector release: create the sprint from external data
     const sp: Sprint = {
       id: uid('sp'),
       name: m.fields.name,
@@ -356,14 +375,14 @@ export function applySync(
     sprintByExt.set(m.externalId, sp.id);
     result.created++;
   }
-  // sort by startISO after any additions — this also drives visual display order
+  // Display order is calendar order.
   sprints.sort((a, b) => a.startISO.localeCompare(b.startISO));
 
-  // --- 3. Items: resolve refs, then match by externalId or create ---
+  // --- 4. Items: resolve refs, then match by externalId or create ---
   const items: WorkItem[] = state.items.map((i) => ({ ...i }));
   const maps: ExtMaps = { wsByExt, sprintByExt, memberByExt };
-  for (const m of mapped.items) {
-    const { status, warning } = upsertItem(items, m, releaseId, maps, writeableItemFields);
+  for (const m of payload.items) {
+    const { status, warning } = upsertItem(items, m, teamId, maps, writeableItemFields);
     if (status === 'created') result.created++;
     else if (status === 'updated') result.updated++;
     else if (status === 'unchanged') result.unchanged++;
@@ -372,10 +391,6 @@ export function applySync(
   }
 
   const next: Team = { ...team, workStreams, sprints };
-  // pendingMemberOverrides is a one-shot import hint. Clear it only once the team
-  // arrived this sync (its members — and their flags — now exist). A team-less sync
-  // (e.g. an incremental one) leaves it in place for the sync that does carry the team.
-  if (mapped.team) delete next.pendingMemberOverrides;
-  const teams = state.teams.map((t) => (t.id === releaseId ? next : t));
-  return { next: { ...state, teams, items }, result };
+  const teams = state.teams.map((t) => (t.id === teamId ? next : t));
+  return { next: { ...state, teams, items, builds }, result };
 }

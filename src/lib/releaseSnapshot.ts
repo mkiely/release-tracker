@@ -357,7 +357,8 @@ export function buildSnapshot(
   // per-stream sections and the contention math, exactly as the TSV export does.
   const visible = opts.visibleStreamIds ?? null;
   const streams = sortStreams(release.workStreams.filter((ws) => !visible || visible.has(ws.id)));
-  const unassigned = items.filter((i) => i.workStreamId === null && i.build === null);
+  // Unassigned = no stream, as selUnassignedItems has it since team sync.
+  const unassigned = items.filter((i) => i.workStreamId === null);
 
   // The sprint table below is deliberately NOT scoped — it describes the release, not
   // the share, so a scoped summary still reports the sprint the team actually ran.

@@ -123,7 +123,7 @@ export function buildFacetGroups<T>(
       (def.alwaysVisible === true ||
         options.length >= 2 ||
         // A single option still partitions the view when some entity misses it
-        // (e.g. one carried-in build among native items).
+        // (e.g. one build among items that landed in none yet).
         entities.some((e) => def.valueOf(e) !== options[0].value));
     return { def, options, selection, visible };
   });
@@ -241,7 +241,7 @@ export function pointsFacet(): FacetDef<WorkItem> {
   };
 }
 
-/** Item build — observed carried-in builds, prefix-grouped so point builds
+/** Item build — the builds items actually landed in, prefix-grouped so point builds
  *  ('264.1', '264.2') collapse under their line ('264'). */
 export function buildItemFacet(): FacetDef<WorkItem> {
   const group = prefixGroup();
@@ -267,29 +267,30 @@ export function buildItemFacet(): FacetDef<WorkItem> {
   };
 }
 
-/** Stream build — the successor of the "on-build only" lens. Observed builds
- *  (prefix-grouped) plus a 'Native' option for streams native to this release
- *  (build === null); selecting only 'Native' reproduces the old lens. */
+/** Stream build — the build each stream is aiming at (WorkStream.targetBuild),
+ *  prefix-grouped like the item facet, plus 'No target' for streams that declare
+ *  none. A plain filter: with team sync nothing is carried in, so there is no
+ *  "native" build to single out. */
 export function buildStreamFacet(): FacetDef<WorkStream> {
   const group = prefixGroup();
   return {
     key: 'build',
-    label: 'Build',
+    label: 'Target build',
     scope: 'stream',
     options: (streams) => {
       const seen = new Set<string>();
       const out: FacetOption[] = [];
       for (const ws of streams) {
-        if (ws.build === null) continue;
-        const g = group(ws.build);
+        if (ws.targetBuild === null) continue;
+        const g = group(ws.targetBuild);
         if (seen.has(g)) continue;
         seen.add(g);
         out.push({ value: g, label: g });
       }
-      if (streams.some((ws) => ws.build === null)) out.push({ value: FACET_NONE, label: 'Current Build' });
+      if (streams.some((ws) => ws.targetBuild === null)) out.push({ value: FACET_NONE, label: 'No target' });
       return out;
     },
-    valueOf: (ws) => (ws.build === null ? FACET_NONE : group(ws.build)),
+    valueOf: (ws) => (ws.targetBuild === null ? FACET_NONE : group(ws.targetBuild)),
     collapse: true,
     chip: { dotShape: 'square' },
   };

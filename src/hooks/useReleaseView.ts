@@ -127,7 +127,7 @@ export interface ReleaseViewProps {
   onNavigateToStream: (wsId: string) => void;
   /** Opens the true backlog — every incomplete item in the release. */
   onNavigateToBacklog: () => void;
-  /** Opens the unassigned list — on-build items not yet in a work stream. */
+  /** Opens the unassigned list — items not yet in a work stream. */
   onNavigateToUnassigned: () => void;
   onOpenStreamHealth: (wsId: string) => void;
   onEditStream: (wsId: string) => void;
@@ -195,9 +195,9 @@ export function useReleaseView(): ReleaseViewProps | null {
   const unassigned = selUnassignedItems(st, r.id);
   const last = r.sprints.length ? r.sprints[r.sprints.length - 1] : null;
 
-  // Stream facets (build + connector-declared filterable stream fields) hide
-  // streams from the plan — e.g. selecting only 'Native' on the build facet hides
-  // streams carried in from a prior build. Facets are a by-stream concept: they
+  // Stream facets (target build + connector-declared filterable stream fields) hide
+  // streams from the plan — e.g. picking one build line on the target-build facet
+  // shows only the streams aiming at it. Facets are a by-stream concept: they
   // only apply (and are only offered) in the stream-axis views; the sprint axis
   // always shows every stream's lanes.
   const streamFacetGroups = buildFacetGroups(

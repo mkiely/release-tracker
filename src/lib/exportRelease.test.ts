@@ -117,7 +117,7 @@ describe('releaseToTSV', () => {
         item({ id: 'i2', workStreamId: 'ws2', sprintId: 'sp1', points: 90 }),
       ]
     });
-    const tsv = releaseToTSV(st, 'rel', scopeStreamIds('all-builds', r.workStreams, undefined));
+    const tsv = releaseToTSV(st, 'rel', scopeStreamIds('all', r.workStreams, undefined));
     const rows = parseRows(tsv);
     expect(rows[5][0]).toBe('Planned');
     expect(rows[5][1]).toBe('3');

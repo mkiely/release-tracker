@@ -140,7 +140,7 @@ export function assessStreams(
       ctx: streamCtx,
       preFreezePts,
       postFreezePts,
-      forecast: streamForecast(health, engineersRequired, streamCtx, contention, preFreezePts),
+      forecast: withMissedTarget(streamForecast(health, engineersRequired, streamCtx, contention, preFreezePts), release, ws),
       runway: streamRunway(health, engineersRequired, streamCtx, contention, {
         itemsBeyondNext: itemsBeyondNext(streamItems),
         planningState,
@@ -150,6 +150,17 @@ export function assessStreams(
   });
 
   return { ctx, contention, streams, byId: new Map(streams.map((s) => [s.ws ? s.ws.id : null, s])) };
+}
+
+/** Lead a live forecast's why-line with a missed target build, so a stream now
+ *  forecast against the next build says why its deadline moved. Only while there is
+ *  work left — a finished stream's miss is history, not a reason. The verdict
+ *  itself is unchanged here; how a miss should weigh on it is Phase 4's question
+ *  (docs/team-timeline.md). */
+function withMissedTarget(forecast: StreamForecast, release: Release, ws: WorkStream | null): StreamForecast {
+  const bd = ws && ws.codeFreezeISO == null ? release.buildDeadlines?.[ws.id] : undefined;
+  if (!bd?.missed || forecast.verdict === 'complete' || forecast.verdict === 'no-work') return forecast;
+  return { ...forecast, summary: `Missed ${bd.missed}, tracking ${bd.build} \xb7 ${forecast.summary}` };
 }
 
 // ── Whole-release assessment (retrospective) ────────────────────────────────

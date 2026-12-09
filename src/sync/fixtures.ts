@@ -3,11 +3,11 @@
 // SyncClient → applySync path production does.
 //
 // `FIXTURE_CONNECTORS` mirrors `GET /connectors`; `fixtureCreatedItem()` mirrors
-// `POST /releases/items`; `fixtureMappedRelease()` mirrors `POST /releases/sync`
-// for the Acme connector.
+// `POST /releases/items`; `fixtureTeamPayload()` mirrors `POST /teams/sync` for
+// the Acme connector.
 
 import type { ConnectorMeta, CreateItemInput } from './client';
-import type { ContractStatus, ConnectorItemType, MappedItem, MappedRelease, StatusDef } from './schema';
+import type { ContractStatus, ConnectorItemType, MappedItem, StatusDef, TeamSyncPayload } from './schema';
 import type { ReleaseConnector } from '../types';
 import { attributeFields, itemTypeFor } from '../lib/connectorFields';
 
@@ -170,11 +170,10 @@ export function fixtureCreatedItem(connector: ReleaseConnector, req: CreateItemI
   };
 }
 
-// External sprint dates are intentionally near the typical demo release start; the engine
-// links them onto the fixed grid by chronological order regardless of exact dates.
-export function fixtureMappedRelease(): MappedRelease {
+// Sprint and build dates sit around the factories' default April 2026 calendar.
+export function fixtureTeamPayload(): TeamSyncPayload {
   const browse = (id: string) => `https://acme.atlassian.net/browse/${id}`;
-  const r: MappedRelease = {
+  const r: TeamSyncPayload = {
     team: {
       externalId: 'ACME-TEAM-PLAT',
       fields: { name: 'Platform Core' },
@@ -188,11 +187,21 @@ export function fixtureMappedRelease(): MappedRelease {
         { externalId: 'ACME-USR-PETE', fields: { name: 'Pete O.', nonContributing: true } },
       ],
     },
+    // The org's whole catalog, not just the builds this team aims at: '264' and its
+    // patch line, a retired one, and an undated '265.1'.
+    builds: [
+      { externalId: 'BLD-264', fields: { label: '264', freezeISO: '2026-04-06', retired: true } },
+      { externalId: 'BLD-264.1', fields: { label: '264.1', freezeISO: '2026-04-24' } },
+      { externalId: 'BLD-264.2', fields: { label: '264.2', freezeISO: '2026-05-08' } },
+      { externalId: 'BLD-265', fields: { label: '265', freezeISO: '2026-05-22' } },
+      { externalId: 'BLD-265.1', fields: { label: '265.1' } },
+    ],
     workStreams: [
-      { externalId: 'EPIC-CHK', attributes: { track: 'product' }, fields: { name: 'Checkout API' } },
-      // Carried in from the 264 build line; `track` left unset to exercise the
-      // "(none)" stream-facet option.
-      { externalId: 'EPIC-SRCH', fields: { name: 'Search Revamp', build: '264' } },
+      { externalId: 'EPIC-CHK', attributes: { track: 'product' }, fields: { name: 'Checkout API', targetBuild: '265' } },
+      // A patch on the 264 line; `track` left unset to exercise the "(none)"
+      // stream-facet option.
+      { externalId: 'EPIC-SRCH', fields: { name: 'Search Revamp', targetBuild: '264.1' } },
+      // No declared target.
       { externalId: 'EPIC-BILL', attributes: { track: 'platform' }, fields: { name: 'Billing Migration' } },
     ],
     sprints: [
@@ -204,8 +213,8 @@ export function fixtureMappedRelease(): MappedRelease {
       { externalId: 'EXT-101', extWorkStreamId: 'EPIC-CHK', extSprintId: 'JSPR-101', extAssigneeId: 'ACME-USR-ADA', fields: { key: 'EXT-101', subject: 'Tokenize card vault', description: 'PCI-scoped vault for card tokens.', status: 'Complete', statusNative: { id: 'done', label: 'Done' }, points: 5, itemType: { id: 'acme_story', label: 'Story' } } },
       { externalId: 'EXT-102', extWorkStreamId: 'EPIC-CHK', extSprintId: 'JSPR-101', extAssigneeId: 'ACME-USR-MARCO', fields: { key: 'EXT-102', subject: 'Idempotent charge endpoint', description: '', status: 'In Progress', statusNative: { id: 'dev', label: 'In Dev' }, points: 3, itemType: { id: 'acme_story', label: 'Story' } } },
       { externalId: 'EXT-103', extWorkStreamId: 'EPIC-CHK', extSprintId: 'JSPR-102', extAssigneeId: 'ACME-USR-WEI', fields: { key: 'EXT-103', subject: '3-D Secure handshake', description: '', status: 'Under Review', statusNative: { id: 'qa', label: 'In QA' }, points: 8, itemType: { id: 'acme_story', label: 'Story' } } },
-      // Carried-in items keep their origin build ('264' line, dotted point builds) —
-      // the app's build facets group them under one '264' chip (prefix grouping).
+      // Items keep the build they actually landed in ('264' line, dotted point
+      // builds) — the item build facet groups them under one '264' chip.
       { externalId: 'EXT-110', extWorkStreamId: 'EPIC-SRCH', extSprintId: 'JSPR-101', extAssigneeId: 'ACME-USR-DEVI', fields: { key: 'EXT-110', subject: 'Typeahead suggestions', description: '', status: 'Complete', statusNative: { id: 'done', label: 'Done' }, points: 3, build: '264', itemType: { id: 'acme_story', label: 'Story' } } },
       { externalId: 'EXT-111', extWorkStreamId: 'EPIC-SRCH', extSprintId: 'JSPR-102', extAssigneeId: 'ACME-USR-TOM', fields: { key: 'EXT-111', subject: 'Relevance ranking model', description: '', status: 'Blocked', statusNative: { id: 'blocked', label: 'Blocked' }, points: 5, build: '264.1', itemType: { id: 'acme_task', label: 'Task' } } },
       // A Bug with a vocabulary field — exercises the attribute round-trip + read-only display.

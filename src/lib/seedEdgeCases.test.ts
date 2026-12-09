@@ -109,9 +109,9 @@ describe('edge-case release — the shapes it exists to cover', () => {
     expect(muted.muted).toBe(true);
   });
 
-  it('has an off-build stream and a per-stream freeze override', () => {
+  it('has a stream that missed its target build, and a per-stream freeze override', () => {
     const { release } = built();
-    expect(release.workStreams.find((w) => w.name === 'Carried In 0.9')!.build).toBe('Edge 0.9');
+    expect(release.workStreams.find((w) => w.name === 'Missed Target 0.9')!.targetBuild).toBe('Edge 0.9');
     const override = release.workStreams.find((w) => w.name === 'Own Freeze Override')!;
     expect(override.codeFreezeISO).toBeTruthy();
     expect(override.codeFreezeISO! < release.codeFreezeISO!).toBe(true);

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Release Tracker Schema",
   "description": "Machine-readable schema for Release Tracker application data model. Used for building translation adapters to other backend ticketing systems. The major version tracks SCHEMA_VERSION in src/types.ts (guarded by src/schema.test.ts); the wire contract between the app and the sync service lives separately in packages/sync-contract/openapi.yaml.",
-  "version": "34.0.0",
+  "version": "35.0.0",
   "definitions": {
     "Member": {
       "type": "object",
@@ -101,7 +101,7 @@
         "codeFreezeISO": {
           "type": ["string", "null"],
           "format": "date",
-          "description": "Transitional (schema 34): the plan-wide code freeze carried over from the seed release. Freeze dates move to builds (connector-owned) in a later schema; WorkStream.codeFreezeISO stays the app-side override."
+          "description": "Transitional (schema 34): the plan-wide code freeze carried over from the seed release. Since schema 35 a stream with a dated target build plans against that build's freeze (Build.freezeISO); this is the fallback below it. WorkStream.codeFreezeISO stays the app-side override above both."
         },
         "connector": {
           "oneOf": [
@@ -224,10 +224,6 @@
           "type": ["string", "null"],
           "description": "The build label this stream aims to ship in (connector-owned, MappedWorkStream.targetBuild). Null when unknown. A stream that misses it is tracked against the next dated build in the same line."
         },
-        "build": {
-          "type": ["string", "null"],
-          "description": "Connector-owned provenance: the build/release this stream was carried in from, when it differs from this release. Null = native to this release. Drives the 'on-build only' lens."
-        },
         "externalUrl": {
           "type": ["string", "null"],
           "description": "Connector-owned deep link: absolute URL to this work stream (epic) in the external system, opened in a new tab. Null for locally-created streams or when the backend exposes no addressable page."
@@ -239,10 +235,10 @@
         "codeFreezeISO": {
           "type": ["string", "null"],
           "format": "date",
-          "description": "App-owned enrichment: overrides the release's code freeze for this stream alone (e.g. an infra stream that must lock down ahead of feature streams). Optional — absence/null means it inherits Release.codeFreezeISO. Survives connector sync."
+          "description": "App-owned enrichment: overrides the stream's deadline (its target build's freeze, else the plan's code freeze) for this stream alone (e.g. an infra stream that must lock down ahead of feature streams). Optional — absence/null means it inherits Release.codeFreezeISO. Survives connector sync."
         }
       },
-      "required": ["id", "name", "externalId", "engineersRequired", "planningState", "muted", "build", "externalUrl", "targetBuild"],
+      "required": ["id", "name", "externalId", "engineersRequired", "planningState", "muted", "externalUrl", "targetBuild"],
       "additionalProperties": false
     },
     "Sprint": {
@@ -762,6 +758,19 @@
           },
           "description": "Sprints in this release, ordered by startISO ascending. Local releases default to 8 two-week sprints; connector releases may have any count or duration."
         },
+        "buildDeadlines": {
+          "type": "object",
+          "description": "VIEW-ONLY (schema 35), never stored: each work stream's deadline from its target build, keyed by stream id, resolved by planOf from WorkStream.targetBuild and the build catalog (lib/buildDeadline.ts). Absent when no stream has one. A frozen target is missed and tracks the next dated, open build in its line.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "dateISO": { "type": "string", "format": "date" },
+              "build": { "type": "string", "description": "The build whose freeze it is: the target, or the build tracked after a miss." },
+              "missed": { "type": ["string", "null"], "description": "The target build this stream missed, when build is the one after it." }
+            },
+            "required": ["dateISO", "build", "missed"]
+          }
+        },
         "codeFreezeISO": {
           "type": ["string", "null"],
           "format": "date",
@@ -906,7 +915,7 @@
   "constants": {
     "SCHEMA_VERSION": {
       "type": "integer",
-      "value": 34,
+      "value": 35,
       "description": "Current schema version for localStorage persistence"
     },
     "DEFAULT_SPRINT_COUNT": {
@@ -1030,6 +1039,6 @@
       "Release Tracker WorkItem": "Maps to an issue/task/story in target system",
       "Release Tracker Sprint": "Maps to a sprint/iteration in target system"
     },
-    "notes": ["WorkItem.key is auto-generated (e.g. 'PROJ-100'). If importing from a target system, preserve the original external ID in externalId and decide whether to remap the key.", "Local releases default to 8 two-week (14-day) sprints; connector releases may have any sprint count or duration — do not assume a fixed count or length.", "Status enum is fixed ('Not Started', 'In Progress', 'Under Review', 'Blocked', 'Complete') — these are CATEGORIES the app's derivations compute over. A connector with a richer workflow declares its native states (StatusDef vocabulary, mapped onto categories) and tags items with statusNative; the app displays the native label while computing on the category.", "WorkItem.attributes / WorkStream.attributes carry connector vocabulary (catalog-declared fields that map to no canonical concept, e.g. a Bug's severity), keyed by the catalog's FieldSpec.key. The service filters/coerces them at the boundary; writeable keys edit locally and push back via PushItemChange.fields.attributes.", "Release.catalog is the sync-time snapshot of the connector's itemTypes catalog — the authority for interpreting attributes offline. See packages/sync-contract/openapi.yaml for the authoritative FieldSpec shape.", "WorkItem.syncedValues is a record keyed by local dirty-field names ('points', 'sprint', vocabulary keys) holding the last synced value of each writeable field — the baseline for push previews and reverts.", "Points are integers with no ceiling; adapt to target system's point scale if different.", "Team.velocity is a constant used for capacity planning. May not map directly to target system metrics.", "Sprint.daysOff is an integer (aggregate person-days off), not a list of dates. Map to target system's capacity reduction mechanism if present.", "Member.nonContributing flags members excluded from capacity calculations (e.g. EMs, PMs). Filter these out when computing fullCap.", "WorkItem.dirtyFields lists field names edited locally since the last push, awaiting sync to the external system. Use this to implement selective push.", "WorkItem.itemType is connector-supplied and read-only. It describes the issue type (Bug, Story, Task) in the external system.", "WorkItem.build is the build/release label the item was pulled from in a prior release. Set by the connector; read-only.", "WorkItem.descriptionFormat distinguishes plain text ('text', default) from sanitized connector-supplied HTML ('html'). Render accordingly.", "Events are one-way markers (milestones); they do not block or constrain work items.", "Release.connector holds non-secret routing config only; credentials stay in the local sync service. A null connector means the release is local and never syncs.", "Release Tracker stores nested objects (workStreams, events, sprints) directly on Release; items are stored flat with a releaseId foreign key. Normalize as needed for target systems."]
+    "notes": ["WorkItem.key is auto-generated (e.g. 'PROJ-100'). If importing from a target system, preserve the original external ID in externalId and decide whether to remap the key.", "Local releases default to 8 two-week (14-day) sprints; connector releases may have any sprint count or duration — do not assume a fixed count or length.", "Status enum is fixed ('Not Started', 'In Progress', 'Under Review', 'Blocked', 'Complete') — these are CATEGORIES the app's derivations compute over. A connector with a richer workflow declares its native states (StatusDef vocabulary, mapped onto categories) and tags items with statusNative; the app displays the native label while computing on the category.", "WorkItem.attributes / WorkStream.attributes carry connector vocabulary (catalog-declared fields that map to no canonical concept, e.g. a Bug's severity), keyed by the catalog's FieldSpec.key. The service filters/coerces them at the boundary; writeable keys edit locally and push back via PushItemChange.fields.attributes.", "Release.catalog is the sync-time snapshot of the connector's itemTypes catalog — the authority for interpreting attributes offline. See packages/sync-contract/openapi.yaml for the authoritative FieldSpec shape.", "WorkItem.syncedValues is a record keyed by local dirty-field names ('points', 'sprint', vocabulary keys) holding the last synced value of each writeable field — the baseline for push previews and reverts.", "Points are integers with no ceiling; adapt to target system's point scale if different.", "Team.velocity is a constant used for capacity planning. May not map directly to target system metrics.", "Sprint.daysOff is an integer (aggregate person-days off), not a list of dates. Map to target system's capacity reduction mechanism if present.", "Member.nonContributing flags members excluded from capacity calculations (e.g. EMs, PMs). Filter these out when computing fullCap.", "WorkItem.dirtyFields lists field names edited locally since the last push, awaiting sync to the external system. Use this to implement selective push.", "WorkItem.itemType is connector-supplied and read-only. It describes the issue type (Bug, Story, Task) in the external system.", "WorkItem.build is the build label the item landed in. Set by the connector; read-only. A stream names the build it AIMS for separately (WorkStream.targetBuild).", "WorkItem.descriptionFormat distinguishes plain text ('text', default) from sanitized connector-supplied HTML ('html'). Render accordingly.", "Events are one-way markers (milestones); they do not block or constrain work items.", "Release.connector holds non-secret routing config only; credentials stay in the local sync service. A null connector means the release is local and never syncs.", "Release Tracker stores nested objects (workStreams, events, sprints) directly on Release; items are stored flat with a releaseId foreign key. Normalize as needed for target systems."]
   }
 }

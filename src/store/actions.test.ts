@@ -12,7 +12,7 @@ import { aTeam, anItem, aSyncedItem } from '../test/factories';
 import type { Release, ReleaseConnector, Team, WorkItem } from '../types';
 import { buildSprints } from '../lib/dates';
 import { planOf } from '../lib/plan';
-import type { ConnectorItemType, MappedRelease } from '../sync/schema';
+import type { ConnectorItemType, TeamSyncPayload } from '../sync/schema';
 
 // Mock the syncClient seam used by syncRelease / pushRelease. Keep the rest of
 // the module (createSyncClient, connectorLabel, …) intact.
@@ -23,7 +23,7 @@ vi.mock('../sync/client', async (importOriginal) => {
     syncClient: {
       listConnectors: vi.fn(),
       validate: vi.fn(),
-      sync: vi.fn(),
+      syncTeam: vi.fn(),
       push: vi.fn(),
       createItem: vi.fn(),
     },
@@ -36,7 +36,7 @@ import { SyncValidationError, syncClient } from '../sync/client';
 const client = syncClient as unknown as {
   listConnectors: ReturnType<typeof vi.fn>;
   validate: ReturnType<typeof vi.fn>;
-  sync: ReturnType<typeof vi.fn>;
+  syncTeam: ReturnType<typeof vi.fn>;
   push: ReturnType<typeof vi.fn>;
   createItem: ReturnType<typeof vi.fn>;
 };
@@ -59,11 +59,14 @@ const acmeMeta = (over: Record<string, unknown> = {}) => ({
   label: 'Acme',
   configFields: [],
   itemTypes: [STORY_TYPE],
+  teamSync: true,
   ...over,
 });
 
-// A minimal MappedRelease the fixture sync returns.
-const mappedRelease = (over: Partial<MappedRelease> = {}): MappedRelease => ({
+// A minimal team payload the fixture sync returns.
+const mappedRelease = (over: Partial<TeamSyncPayload> = {}): TeamSyncPayload => ({
+  team: { externalId: 'ACME-TEAM-1', fields: { name: 'Platform Core' }, members: [] },
+  builds: [],
   workStreams: [{ externalId: 'EPIC-A', fields: { name: 'Checkout API' } }],
   sprints: [{ externalId: 'JSPR-1', fields: { name: 'Sprint 1', startISO: '2026-04-13', endISO: '2026-04-26' } }],
   items: [
@@ -322,13 +325,13 @@ describe('syncRelease', () => {
 
   it('applies the mapped payload and marks the release synced on success', async () => {
     client.listConnectors.mockResolvedValue([acmeMeta()]);
-    client.sync.mockResolvedValue(mappedRelease());
+    client.syncTeam.mockResolvedValue(mappedRelease());
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
     const out = await A().syncRelease(r.id);
 
     expect(out.ok).toBe(true);
-    expect(client.sync).toHaveBeenCalledOnce();
+    expect(client.syncTeam).toHaveBeenCalledOnce();
     const after = getState();
     expect(after.meta.lastSyncISO).not.toBeNull();
     expect(selReleases(after)[0].sync?.state).toBe('ok');
@@ -340,7 +343,7 @@ describe('syncRelease', () => {
   it('snapshots the full connector vocabulary onto the release catalog', async () => {
     const streamFields = [{ key: 'track', label: 'Track', kind: 'enum' as const, filterable: true, options: [{ value: 'product', label: 'Product' }] }];
     client.listConnectors.mockResolvedValue([acmeMeta({ workStreamFields: streamFields })]);
-    client.sync.mockResolvedValue(mappedRelease());
+    client.syncTeam.mockResolvedValue(mappedRelease());
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
     await A().syncRelease(r.id);
@@ -353,12 +356,24 @@ describe('syncRelease', () => {
 
   it("returns { ok: false, reason: 'error' } and records the error when sync throws", async () => {
     client.listConnectors.mockResolvedValue([acmeMeta()]);
-    client.sync.mockRejectedValue(new Error('boom'));
+    client.syncTeam.mockRejectedValue(new Error('boom'));
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
 
     const out = await A().syncRelease(r.id);
 
     expect(out).toMatchObject({ ok: false, reason: 'error', message: 'boom' });
+    expect(selReleases(getState())[0].sync?.state).toBe('error');
+  });
+
+  it('refuses a sync service without team sync, saying to update it, and never pulls', async () => {
+    client.listConnectors.mockResolvedValue([acmeMeta({ teamSync: undefined })]);
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
+
+    const out = await A().syncRelease(r.id);
+
+    expect(out).toMatchObject({ ok: false, reason: 'error' });
+    expect(out.ok === false && out.message).toContain('Update the sync service');
+    expect(client.syncTeam).not.toHaveBeenCalled();
     expect(selReleases(getState())[0].sync?.state).toBe('error');
   });
 });

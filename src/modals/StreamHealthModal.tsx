@@ -2,7 +2,7 @@
 // through getActions(), so callers supply only ids and an onClose.
 
 import { between, fmtShort, todayISO } from '../lib/dates';
-import { effectiveStreamCodeFreeze, freezeSprintX, isUnpointed, sumPoints } from '../lib/derive';
+import { effectiveStreamCodeFreeze, streamFreezeSource, freezeSprintX, isUnpointed, sumPoints } from '../lib/derive';
 import { selRelease, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
@@ -159,7 +159,7 @@ export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: str
         <CalcCard label="The calculation">
           <Row
             k="Code freeze"
-            v={`${fmtShort(effectiveStreamCodeFreeze(r, ws))}${ws.codeFreezeISO != null ? ' (stream override)' : ' (release default)'}`}
+            v={`${fmtShort(effectiveStreamCodeFreeze(r, ws))} (${streamFreezeSource(r, ws)})`}
           />
           <Row k="Remaining points" v={`${health.remainingPts} pts`} />
           <Row k="Engineers required" v={`${ws.engineersRequired}`} />
