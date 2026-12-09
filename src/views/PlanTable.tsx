@@ -1,11 +1,12 @@
-import type { ReleaseViewProps } from '../hooks/useReleaseView';
+import type { ReleaseViewProps } from '../hooks/usePlanView';
+import { HistoryFoldBar } from '../components/Fold';
 import { fmtShort } from '../lib/dates';
 import { SegBar, EventBadge, StatusPill } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
-import { ReleaseChrome } from '../components/ReleaseChrome';
+import { TeamChrome } from '../components/TeamChrome';
 import { Sparkline, CompletionRing } from '../components/Trend';
 import { useScrollActiveIntoView } from '../hooks/useScrollActiveIntoView';
-import styles from './ReleaseTable.module.css';
+import styles from './PlanTable.module.css';
 
 function F3SprintRow({
   row,
@@ -115,32 +116,49 @@ function F3SprintRow({
 
 /** The release plan as a table, indexed by sprint: one dense row per sprint with
  *  a per-stream track showing status split, points, type tallies and trend. */
-export function ReleaseTable(props: ReleaseViewProps) {
-  const { release: r, sprintRows, onNavigateToSprint, onNavigateToStream, onNavigateToUnassigned, onOpenEvent } = props;
+export function PlanTable(props: ReleaseViewProps) {
+  const { release: r, sprintRows, historyRows, history, onNavigateToSprint, onNavigateToStream, onNavigateToUnassigned, onOpenEvent } = props;
   const activeRowRef = useScrollActiveIntoView<HTMLDivElement>();
 
   return (
-    <ReleaseChrome {...props}>
+    <TeamChrome {...props}>
       <div className={styles.body}>
         {r.sprints.length === 0 ? (
           <EmptyState style={{ margin: 24 }}>
-            {r.connector ? 'No sprints yet. Run a sync to populate the release plan.' : 'No sprints configured.'}
+            {r.connector ? 'No sprints yet. Run a sync to populate the plan.' : 'No sprints configured.'}
           </EmptyState>
         ) : (
-          sprintRows.map((row) => (
-            <F3SprintRow
-              key={row.sprint.id}
-              row={row}
-              rowRef={row.isActive ? activeRowRef : undefined}
-              isPast={row.isPast}
-              onNavigate={() => onNavigateToSprint(row.sprint.id)}
-              onNavigateToStream={onNavigateToStream}
-              onNavigateToUnassigned={onNavigateToUnassigned}
-              onOpenEvent={onOpenEvent}
-            />
-          ))
+          <>
+            {history && (
+              <HistoryFoldBar history={history} flush>
+                {historyRows.map((row) => (
+                  <F3SprintRow
+                    key={row.sprint.id}
+                    row={row}
+                    isPast={row.isPast}
+                    onNavigate={() => onNavigateToSprint(row.sprint.id)}
+                    onNavigateToStream={onNavigateToStream}
+                    onNavigateToUnassigned={onNavigateToUnassigned}
+                    onOpenEvent={onOpenEvent}
+                  />
+                ))}
+              </HistoryFoldBar>
+            )}
+            {sprintRows.map((row) => (
+              <F3SprintRow
+                key={row.sprint.id}
+                row={row}
+                rowRef={row.isActive ? activeRowRef : undefined}
+                isPast={row.isPast}
+                onNavigate={() => onNavigateToSprint(row.sprint.id)}
+                onNavigateToStream={onNavigateToStream}
+                onNavigateToUnassigned={onNavigateToUnassigned}
+                onOpenEvent={onOpenEvent}
+              />
+            ))}
+          </>
         )}
       </div>
-    </ReleaseChrome>
+    </TeamChrome>
   );
 }

@@ -29,8 +29,8 @@ export {
   selItem,
   selItemsFor,
   selItemsForStream,
-  selRelease,
-  selReleases,
+  selPlan,
+  selPlans,
   selTeam,
   selUnassignedItems,
 } from './selectors';

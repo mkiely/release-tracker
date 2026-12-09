@@ -6,7 +6,7 @@ import { LOCAL_ITEM_TYPES, STATUSES, type AttrValue, type Status } from '../type
 import { fmtDateTime } from '../lib/dates';
 import { blockedAge } from '../lib/derive';
 import { blockedAgeSentence } from '../lib/historyReadouts';
-import { getActions, selItem, selRelease, selTeam, useStore } from '../store/store';
+import { getActions, selItem, selPlan, selTeam, useStore } from '../store/store';
 import { attributeFields, conceptWriteable, fieldLabel, itemTypeFor, recomputeDirty, writeableAttributeFields, writeableLocalFields, type CanonicalView, type EditConcept } from '../lib/connectorFields';
 import { displayValue, FieldControl } from '../components/fields/registry';
 import { useConnectorMeta } from '../hooks/useConnectorMeta';
@@ -24,8 +24,8 @@ import styles from './WorkItemDetailModal.module.css';
 
 export function WorkItemDetailModal({ itemId, onClose }: { itemId: string; onClose: () => void }) {
   const it = useStore((s) => selItem(s, itemId));
-  const r = useStore((s) => (it ? selRelease(s, it.teamId) : undefined));
-  const team = useStore((s) => (r ? selTeam(s, r.teamId) : undefined));
+  const r = useStore((s) => (it ? selPlan(s, it.teamId) : undefined));
+  const team = useStore((s) => (r ? selTeam(s, r.id) : undefined));
   const meta = useConnectorMeta(r?.connector?.type);
   const { notify, openModal } = useApp();
 
@@ -131,7 +131,7 @@ export function WorkItemDetailModal({ itemId, onClose }: { itemId: string; onClo
   // nothing is sent anywhere, and saying "delete" next to a connector's name would
   // imply otherwise.
   const forgetBody = [
-    `Remove ${it.key} — "${it.subject}" — from this release?`,
+    `Remove ${it.key} — "${it.subject}" — from this plan?`,
     synced
       ? `This only affects your local copy. Nothing is deleted in ${meta?.label ?? 'the external system'}, and the item will reappear if a future sync returns it.`
       : 'This item exists only here, so removing it is permanent.',
@@ -178,7 +178,7 @@ export function WorkItemDetailModal({ itemId, onClose }: { itemId: string; onClo
   ) : connectorRelease ? (
     <div style={bannerStyle}>
       {Icon.sync}
-      <span>Connector release — <strong className={modalStyles.em}>status</strong> editing is coming soon.</span>
+      <span>Connector plan — <strong className={modalStyles.em}>status</strong> editing is coming soon.</span>
     </div>
   ) : null;
 

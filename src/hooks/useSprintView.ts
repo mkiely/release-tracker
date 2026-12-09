@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from 'react-router-dom';
+import { backlogPath, planPath, sprintPath, streamPath } from '../lib/routes';
 import { SprintGroupByStore, useSprintGroupBy } from '../store/sprintGroupBy';
-import { selRelease, selTeam, useStore } from '../store/store';
+import { selPlan, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { activeSprint, capPct, sprintEventChips, sprintVel, sumPoints, type EventChip } from '../lib/derive';
 import { freezeChipModal } from './freezeChipModal';
@@ -12,7 +13,7 @@ import { matchesQuery } from '../lib/search';
 import { todayISO } from '../lib/dates';
 import { sprintReview } from '../lib/sprintHistory';
 import { reviewReadout, type ReviewReadout } from '../lib/historyReadouts';
-import { STATUSES, type Release, type Sprint, type Status, type Team, type WorkItem, type WorkStream } from '../types';
+import { STATUSES, type Plan, type Sprint, type Status, type Team, type WorkItem, type WorkStream } from '../types';
 
 export type { SprintGroupBy as GroupBy } from '../store/sprintGroupBy';
 import type { SprintGroupBy as GroupBy } from '../store/sprintGroupBy';
@@ -28,7 +29,7 @@ export interface StatusColumn {
 }
 
 export interface SprintViewProps {
-  release: Release;
+  release: Plan;
   sprint: Sprint;
   team: Team | undefined;
   isActive: boolean;
@@ -81,11 +82,11 @@ export function useSprintView(): SprintViewProps | null {
   const facetState = useFacetSelections(sprintId);
   const search = useItemSearch(sprintId);
 
-  const r = selRelease(st, id);
+  const r = selPlan(st, id);
   const sp = r?.sprints.find((s) => s.id === sprintId);
   if (!r || !sp) return null;
 
-  const team = selTeam(st, r.teamId);
+  const team = selTeam(st, r.id);
   const allItems = st.items.filter((i) => i.teamId === r.id);
   const items = allItems.filter((i) => i.sprintId === sp.id);
   const off = sp.daysOff;
@@ -138,10 +139,10 @@ export function useSprintView(): SprintViewProps | null {
     onOpenReview: () => openModal({ type: 'sprintReview', releaseId: id, sprintId: sp.id }),
     isFiltered,
     onHome: () => navigate('/'),
-    onBack: () => navigate(`/releases/${id}`),
-    onGoToSprint: (sid) => navigate(`/releases/${id}/sprints/${sid}`),
-    onNavigateToStream: (wsId) => navigate(`/releases/${id}/streams/${wsId}`),
-    onOpenTeam: () => { if (r.teamId) openModal({ type: 'team', teamId: r.teamId }); },
+    onBack: () => navigate(planPath(id)),
+    onGoToSprint: (sid) => navigate(sprintPath(id, sid)),
+    onNavigateToStream: (wsId) => navigate(streamPath(id, wsId)),
+    onOpenTeam: () => { if (r.id) openModal({ type: 'team', teamId: r.id }); },
     onEditSprint: () => openModal({ type: 'sprint', releaseId: id, sprintId: sp.id }),
     onNewItem: () => openModal({ type: r.connector ? 'connectorItem' : 'item', releaseId: id, presetSprintId: sp.id }),
     onOpenItem: (itemId) => openModal({ type: 'itemDetail', itemId }),
@@ -155,7 +156,7 @@ export function useSprintView(): SprintViewProps | null {
     },
     onSync: () => onSync(id),
     onPush: () => onPush(id),
-    onNavigateToBacklog: () => navigate(`/releases/${id}/backlog`),
+    onNavigateToBacklog: () => navigate(backlogPath(id)),
     notify,
   };
 }

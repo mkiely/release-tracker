@@ -21,7 +21,7 @@
 //  - Builds: upserted into the org catalog (AppState.builds) — label, freeze date
 //    and retired are all connector-owned. A stream's `targetBuild` is too.
 
-import type { AppState, Build, ItemType, Member, Release, Sprint, Team, WorkItem, WorkStream } from '../types';
+import type { AppState, Build, ItemType, Member, Plan, Sprint, Team, WorkItem, WorkStream } from '../types';
 import { planOf } from '../lib/plan';
 import { uid } from '../lib/dates';
 import { CANONICAL_BY_FIELD, CANONICAL_FIELDS, canonicalBaseline, recomputeDirty, type CanonicalView } from '../lib/connectorFields';
@@ -37,13 +37,13 @@ export interface ExtMaps {
 /** Build ref lookups from a release's already-synced entities (each carrying an
  *  externalId). Used by the single-item create path; full sync builds them
  *  incrementally as it upserts streams/sprints/members. */
-function buildExtMaps(release: Release, teams: Team[]): ExtMaps {
+function buildExtMaps(release: Plan, teams: Team[]): ExtMaps {
   const wsByExt = new Map<string, string>();
   for (const ws of release.workStreams) if (ws.externalId) wsByExt.set(ws.externalId, ws.id);
   const sprintByExt = new Map<string, string>();
   for (const s of release.sprints) if (s.externalId) sprintByExt.set(s.externalId, s.id);
   const memberByExt = new Map<string, string>();
-  const team = teams.find((t) => t.id === release.teamId);
+  const team = teams.find((t) => t.id === release.id);
   for (const m of team?.members ?? []) if (m.externalId) memberByExt.set(m.externalId, m.id);
   return { wsByExt, sprintByExt, memberByExt };
 }

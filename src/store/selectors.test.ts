@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selBacklogItems, selDirtyCount, selItem, selItemsFor, selItemsForStream, selRelease, selReleases, selTeam, selUnassignedItems } from './store';
+import { selBacklogItems, selDirtyCount, selItem, selItemsFor, selItemsForStream, selPlan, selPlans, selTeam, selUnassignedItems } from './store';
 import { aMember, aRelease, aRoster, aState, anItem } from '../test/factories';
 import type { AppState, Release, Roster, WorkItem } from '../types';
 
@@ -31,40 +31,40 @@ describe('selTeam', () => {
   });
 });
 
-describe('selRelease', () => {
+describe('selPlan', () => {
   it('returns the matching release', () => {
-    expect(selRelease(state(), 'r1')?.id).toBe('r1');
+    expect(selPlan(state(), 'r1')?.id).toBe('r1');
   });
 
   it('returns undefined for an unknown id', () => {
-    expect(selRelease(state(), 'nope')).toBeUndefined();
+    expect(selPlan(state(), 'nope')).toBeUndefined();
   });
 
   it('returns undefined for undefined id', () => {
-    expect(selRelease(state(), undefined)).toBeUndefined();
+    expect(selPlan(state(), undefined)).toBeUndefined();
   });
 
   it("is the team's plan under the team's id, and the same object until the team changes", () => {
     const s = state();
-    const r = selRelease(s, 'r1')!;
-    expect(r).toMatchObject({ id: 'r1', teamId: 'r1', name: 'Team r1', sprints: s.teams[0].sprints });
-    expect(selRelease(s, 'r1')).toBe(r);
+    const r = selPlan(s, 'r1')!;
+    expect(r).toMatchObject({ id: 'r1', name: 'Team r1', sprints: s.teams[0].sprints });
+    expect(selPlan(s, 'r1')).toBe(r);
     const renamed = { ...s, teams: [{ ...s.teams[0], name: 'Renamed' }, s.teams[1]] };
-    expect(selRelease(renamed, 'r1')?.name).toBe('Renamed');
+    expect(selPlan(renamed, 'r1')?.name).toBe('Renamed');
   });
 });
 
-describe('selReleases', () => {
+describe('selPlans', () => {
   it('lists the teams with a plan, leaving out a bare roster', () => {
     const bare = { ...state().teams[0], id: 'bare', sprints: [], workStreams: [], connector: null };
     const s = state();
-    expect(selReleases({ ...s, teams: [...s.teams, bare] }).map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(selPlans({ ...s, teams: [...s.teams, bare] }).map((r) => r.id)).toEqual(['r1', 'r2']);
   });
 
   it('lists a connected team before its first sync — the calendar is on its way', () => {
     const s = state();
     const waiting = { ...s.teams[0], id: 'new', sprints: [], connector: { type: 'acme', config: {} } };
-    expect(selReleases({ ...s, teams: [waiting] }).map((r) => r.id)).toEqual(['new']);
+    expect(selPlans({ ...s, teams: [waiting] }).map((r) => r.id)).toEqual(['new']);
   });
 });
 

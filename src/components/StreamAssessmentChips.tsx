@@ -46,7 +46,7 @@ export function StreamAssessmentChips({
       <div className={styles.chips}>
         <span
           className={styles.muted}
-          title="Muted — informational only. This stream is left out of exports, summaries and the release's capacity maths."
+          title="Muted — informational only. This stream is left out of exports, summaries and the plan's capacity maths."
         >
           Muted
         </span>

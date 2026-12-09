@@ -1,12 +1,13 @@
 // Shared chrome — TopBar, Brand, SyncControls, SettingsPanel, NotFound.
 
+import { HISTORY_WINDOW_OPTIONS, HistoryWindowStore, useHistoryWindow } from '../store/historyWindow';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Navigate, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
+import { useMatch, useNavigate } from 'react-router-dom';
 import { THEMES, ThemeStore, useTheme } from '../store/theme';
 import { setViewMode, useViewMode, type DensityScreen } from '../store/viewMode';
 import { TEXT_SCALES, TextScaleStore, useTextScale } from '../store/textScale';
 import { PresentationStore, usePresentationMode } from '../store/presentationMode';
-import type { Release } from '../types';
+import type { Plan } from '../types';
 import { getActions, selDirtyCount, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { useConnectorMeta } from '../hooks/useConnectorMeta';
@@ -34,14 +35,16 @@ function ThemeSwatch({ bg, dot, size = 14 }: { bg: string; dot: string; size?: n
 
 /** Which density-bearing screen the URL is on; null where density doesn't apply. */
 function useDensityScreen(): DensityScreen | null {
-  const release = useMatch('/releases/:id');
-  const sprint = useMatch('/releases/:id/sprints/:sprintId');
-  const stream = useMatch('/releases/:id/streams/:wsId');
-  return release ? 'release' : sprint ? 'sprint' : stream ? 'stream' : null;
+  // The plan screen keeps its release-era preference key ('release'), so a stored
+  // density survives the move to /teams.
+  const plan = useMatch('/teams/:id');
+  const sprint = useMatch('/teams/:id/sprints/:sprintId');
+  const stream = useMatch('/teams/:id/streams/:wsId');
+  return plan ? 'release' : sprint ? 'sprint' : stream ? 'stream' : null;
 }
 
 const SCREEN_LABEL: Record<DensityScreen, string> = {
-  release: 'release overview',
+  release: 'team plan',
   sprint: 'sprint',
   stream: 'work stream',
 };
@@ -52,6 +55,7 @@ export function SettingsPanel() {
   // Hook order must not depend on the route, so read a density even where none applies.
   const viewMode = useViewMode(screen ?? 'release');
   const textScale = useTextScale();
+  const historyWindow = useHistoryWindow();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLButtonElement>(null);
@@ -114,6 +118,29 @@ export function SettingsPanel() {
                       className={`${styles.paletteOption} ${isActive ? styles.paletteOptionActive : ''}`}
                     >
                       <span style={{ flex: 1 }}>{v === 'cards' ? 'Cards' : 'Table'}</span>
+                      {isActive && <span className="t2">{Icon.check}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {screen === 'release' && (
+            <>
+              <div className={styles.settingsDivider} />
+              <div className={styles.settingsSection}>
+                <div className={styles.settingsSectionLabel} title="Earlier sprints fold into History">
+                  Ended sprints in view
+                </div>
+                {HISTORY_WINDOW_OPTIONS.map((n) => {
+                  const isActive = historyWindow === n;
+                  return (
+                    <button
+                      key={n}
+                      onClick={() => HistoryWindowStore.set(n)}
+                      className={`${styles.paletteOption} ${isActive ? styles.paletteOptionActive : ''}`}
+                    >
+                      <span className={styles.grow}>Last {n}</span>
                       {isActive && <span className="t2">{Icon.check}</span>}
                     </button>
                   );
@@ -242,7 +269,7 @@ export function SyncControls({
   onSync,
   onPush,
 }: {
-  release: Release;
+  release: Plan;
   onSync: () => void | Promise<void>;
   onPush: () => void | Promise<void>;
 }) {
@@ -320,7 +347,7 @@ export function NewItemButton({
   onClick,
   icon = Icon.item,
 }: {
-  release: Release;
+  release: Plan;
   onClick: () => void;
   icon?: ReactNode;
 }) {
@@ -357,7 +384,7 @@ export function ReleaseActions({
   newItemIcon,
   onNavigateToBacklog,
 }: {
-  release: Release;
+  release: Plan;
   /** The Backlog destination. Omitted on the backlog itself, the one release
    *  screen it would point back at. */
   onNavigateToBacklog?: () => void;
@@ -371,7 +398,7 @@ export function ReleaseActions({
   return (
     <>
       {onNavigateToBacklog && (
-        <PButton variant="subtle" sm icon={Icon.backlog} onClick={onNavigateToBacklog} title="All incomplete work in this release">
+        <PButton variant="subtle" sm icon={Icon.backlog} onClick={onNavigateToBacklog} title="All incomplete work on this plan">
           Backlog
         </PButton>
       )}
@@ -385,7 +412,7 @@ export function ReleaseActions({
 
 /** The edit-sprint action that leads the cluster on the two sprint screens.
  *  Connector releases own the sprint itself, so only days off is editable. */
-export function EditSprintButton({ release, onEditSprint }: { release: Release; onEditSprint: () => void }) {
+export function EditSprintButton({ release, onEditSprint }: { release: Plan; onEditSprint: () => void }) {
   return release.connector ? (
     <PButton variant="subtle" sm icon={Icon.cal} onClick={onEditSprint}>
       Days off
@@ -402,13 +429,6 @@ export function EditSprintButton({ release, onEditSprint }: { release: Release; 
  *  screen of that team's plan instead, so old links and bookmarks keep working. */
 export function NotFound({ label }: { label: string }) {
   const navigate = useNavigate();
-  const { id } = useParams();
-  const location = useLocation();
-  const teamId = useStore((s) => (id ? s.meta.releaseRedirects?.[id] : undefined));
-  if (id && teamId && teamId !== id) {
-    const path = location.pathname.replace(`/releases/${id}`, `/releases/${teamId}`);
-    return <Navigate to={`${path}${location.search}`} replace />;
-  }
   return (
     <div className={`screen ${styles.notFound}`}>
       <div className={styles.notFoundLabel}>{label}</div>

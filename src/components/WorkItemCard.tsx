@@ -1,6 +1,6 @@
 import type { Status, WorkItem } from '../types';
 import { STATUSES } from '../types';
-import { getActions, selRelease, selTeam, useStore } from '../store/store';
+import { getActions, selPlan, selTeam, useStore } from '../store/store';
 import { Drag, useDrag } from './Dnd';
 import { WithBlockedAge } from './BlockedAge';
 import { DirtyDot } from './DirtyDot';
@@ -65,7 +65,7 @@ export function WorkItemCard({
   const dragging = useDrag();
   const isMe = !!draggable && !!dragging && dragging.id === it.id;
   const team = useStore((s) => selTeam(s, releaseTeamId));
-  const release = useStore((s) => selRelease(s, it.teamId));
+  const release = useStore((s) => selPlan(s, it.teamId));
   const assignedMember = team?.members.find((m) => m.id === it.assignedMemberId) ?? null;
   const isDirty = it.dirtyFields.length > 0;
   const statusReadOnly = !!it.externalId || !!release?.connector;

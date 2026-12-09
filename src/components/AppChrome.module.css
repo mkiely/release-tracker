@@ -234,3 +234,8 @@
   line-height: 1;
 }
 
+
+/* Fills the row so the check mark sits at the end. */
+.grow {
+  flex: 1;
+}

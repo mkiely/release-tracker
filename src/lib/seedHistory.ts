@@ -20,7 +20,7 @@
 // screens exist to show: work that slipped from sprint to sprint, and work pulled
 // in after a sprint was planned.
 
-import type { LegacyWorkItem, Release, Sprint, Status, Roster } from '../types';
+import type { LegacyWorkItem, Plan, Sprint, Status, Roster } from '../types';
 import { buildSprintReading } from './sprintReadings';
 
 export interface SeedStory {
@@ -43,7 +43,7 @@ type Phase = 'opening' | 'closing';
  *  opening of the one underway (its closing is left for the live stamp, which
  *  reads it from the real current state on first load). */
 export function seedSprintHistory(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: LegacyWorkItem[],
   today: string,
@@ -76,7 +76,7 @@ export function seedSprintHistory(
 
   /** The release as its streams stood at sprint `k`: a stream not yet declared complete
    *  reads 'open' (declaration happens at an opening, so both readings of `k` agree). */
-  const asOf = (k: number): Release => ({
+  const asOf = (k: number): Plan => ({
     ...release,
     workStreams: release.workStreams.map((ws) => {
       const at = story.declaredComplete?.[ws.name];

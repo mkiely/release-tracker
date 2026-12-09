@@ -16,7 +16,7 @@
 //
 // Pure: `today` is a parameter, nothing reads the store.
 
-import type { PlanningState, Release, Sprint, Roster, WorkItem, WorkStream } from '../types';
+import type { PlanningState, Plan, Sprint, Roster, WorkItem, WorkStream } from '../types';
 import { todayISO } from './dates';
 import {
   effectiveStreamCodeFreeze,
@@ -85,7 +85,7 @@ export interface ReleaseAssessment {
  * exclude off-build items, other callers don't have the bucket at all.
  */
 export function assessStreams(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   opts: { today?: string; unassignedItems?: WorkItem[] } = {},
@@ -140,7 +140,7 @@ export function assessStreams(
       ctx: streamCtx,
       preFreezePts,
       postFreezePts,
-      forecast: withMissedTarget(streamForecast(health, engineersRequired, streamCtx, contention, preFreezePts), release, ws),
+      forecast: withMissedTarget(streamForecast(health, engineersRequired, streamCtx, contention, preFreezePts), health, release, ws),
       runway: streamRunway(health, engineersRequired, streamCtx, contention, {
         itemsBeyondNext: itemsBeyondNext(streamItems),
         planningState,
@@ -157,9 +157,12 @@ export function assessStreams(
  *  work left — a finished stream's miss is history, not a reason. The verdict
  *  itself is unchanged here; how a miss should weigh on it is Phase 4's question
  *  (docs/team-timeline.md). */
-function withMissedTarget(forecast: StreamForecast, release: Release, ws: WorkStream | null): StreamForecast {
+function withMissedTarget(forecast: StreamForecast, health: StreamHealth, release: Plan, ws: WorkStream | null): StreamForecast {
   const bd = ws && ws.codeFreezeISO == null ? release.buildDeadlines?.[ws.id] : undefined;
-  if (!bd?.missed || forecast.verdict === 'complete' || forecast.verdict === 'no-work') return forecast;
+  // "Work left" is read off the items, not the verdict: an unconfigured stream whose
+  // every item is done has no verdict of 'complete' to say so.
+  const workLeft = health.remainingPts > 0 || health.unpointedCount > 0;
+  if (!bd?.missed || !workLeft) return forecast;
   return { ...forecast, summary: `Missed ${bd.missed}, tracking ${bd.build} \xb7 ${forecast.summary}` };
 }
 
@@ -237,7 +240,7 @@ export interface ReleaseRetro {
  * the one exclusion that is a property of the release, not of a caller's view.
  */
 export function assessRelease(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: WorkItem[],
 ): ReleaseRetro {
@@ -312,7 +315,7 @@ export function assessRelease(
  *  stream screen, the health modal). Still assesses the whole release — contention
  *  is a release-level figure and can't be derived from one stream alone. */
 export function assessStream(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   wsId: string,

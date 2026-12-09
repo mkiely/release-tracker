@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { scopeLabel, scopeOptionLabel, scopeStreamCount, scopeStreamIds } from './exportScope';
 import { releaseToTSV } from './exportRelease';
 import { buildSnapshot } from './releaseSnapshot';
-import { aState, aRelease, aSprint, aStream, anItem } from '../test/factories';
-import type { Release, WorkItem, WorkStream } from '../types';
+import { aState, aPlan, aSprint, aStream, anItem } from '../test/factories';
+import type { Plan, WorkItem, WorkStream } from '../types';
 
 /** Minimal streams — the scope only reads ids and `muted`. */
 const streams = [
@@ -88,10 +88,9 @@ describe('the TSV export and the summary snapshot agree', () => {
     aSprint({ id: 'sp1', name: 'Sprint 1', startISO: '2026-04-13', endISO: '2026-04-26' }),
     aSprint({ id: 'sp2', name: 'Sprint 2', startISO: '2026-04-27', endISO: '2026-05-10' }),
   ];
-  const withMuted = (): Release =>
-    aRelease({
+  const withMuted = (): Plan =>
+    aPlan({
       id: 'rel',
-      teamId: 't',
       workStreams: [aStream({ id: 'ws1', name: 'Payments' }), aStream({ id: 'ws2', name: 'Auth', muted: true })],
       sprints,
     });
@@ -105,7 +104,7 @@ describe('the TSV export and the summary snapshot agree', () => {
     const scoped = scopeStreamIds('all', r.workStreams, undefined);
 
     const tsv = releaseToTSV(
-      aState({ teams: [], releases: [r], items }),
+      aState({ teams: [r], items }),
       'rel',
       scoped,
     );

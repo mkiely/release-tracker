@@ -7,7 +7,7 @@
 // seed describe its invented past through the very same builder, so a seeded
 // reading can never drift from the shape a real one takes.
 
-import type { Release, Sprint, SprintReading, SprintReadingStream, Roster, WorkItem } from '../types';
+import type { Plan, Sprint, SprintReading, SprintReadingStream, Roster, WorkItem } from '../types';
 
 /** True while `today` falls inside the sprint's inclusive range. ISO dates compare lexically. */
 export const isUnderway = (sp: Sprint, today: string): boolean => sp.startISO <= today && today <= sp.endISO;
@@ -17,7 +17,7 @@ type ItemFacts = Omit<WorkItem, 'teamId'>;
 
 /** Describe `sprint` as it stands in `items` (the release's items) on `dateISO`. */
 export function buildSprintReading(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   sprint: Sprint,
   // Any item shape will do — the reading never asks which plan an item is on, which

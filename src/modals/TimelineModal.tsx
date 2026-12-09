@@ -19,14 +19,14 @@ import { effectiveStreamCodeFreeze } from '../lib/derive';
 import { todayISO } from '../lib/dates';
 import { segmentsOfItems, sprintIndex, type TimelineRow } from '../lib/streamTimeline';
 import { assessStreams } from '../lib/streamAssessment';
-import { selItemsFor, selRelease, selTeam, useStore } from '../store/store';
+import { selItemsFor, selPlan, selTeam, useStore } from '../store/store';
 import { TimelineAxisStore, useTimelineAxis } from '../store/timelineAxis';
 import { GoneModal } from './parts';
 import modalStyles from './modals.module.css';
 
 export function TimelineModal({ releaseId, onClose }: { releaseId: string; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId));
-  const team = useStore((s) => (r ? selTeam(s, r.teamId) : undefined));
+  const r = useStore((s) => selPlan(s, releaseId));
+  const team = useStore((s) => (r ? selTeam(s, r.id) : undefined));
   const items = useStore((s) => selItemsFor(s, releaseId));
   const axis = useTimelineAxis();
   const { openModal } = useApp();

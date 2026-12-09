@@ -3,14 +3,14 @@ import { blockedAgeSentence, readingCaveats, recordedBurn, reviewReadout, scopeC
 import { buildSprintReading } from './sprintReadings';
 import { sprintReview, type ScopeChange, type SprintInjection } from './sprintHistory';
 import { freezeSprintX } from './derive';
-import { aRelease, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
-import type { Release, Sprint, WorkItem } from '../types';
+import { aPlan, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
+import type { Plan, Sprint, WorkItem } from '../types';
 
 // sp1 Mon 13 – Sun 26 Apr, sp2 Mon 27 Apr – Sun 10 May, sp3 Mon 11 – Sun 24 May.
 const team = aTeamOf(3, 30);
 const AFTER = '2026-06-01';
-const base = (): Release =>
-  aRelease({
+const base = (): Plan =>
+  aPlan({
     workStreams: [aStream({ id: 'ws1' })],
     sprints: [
       aSprint({ id: 'sp1', name: 'Sprint 1', startISO: '2026-04-13', endISO: '2026-04-26' }),
@@ -19,7 +19,7 @@ const base = (): Release =>
     ],
   });
 
-function observe(r: Release, id: string, open: WorkItem[], close: WorkItem[], dates: { open?: string; close?: string } = {}): Release {
+function observe(r: Plan, id: string, open: WorkItem[], close: WorkItem[], dates: { open?: string; close?: string } = {}): Plan {
   return {
     ...r,
     sprints: r.sprints.map((sp): Sprint =>
@@ -33,7 +33,7 @@ function observe(r: Release, id: string, open: WorkItem[], close: WorkItem[], da
     ),
   };
 }
-const sp = (r: Release, id: string) => r.sprints.find((s) => s.id === id)!;
+const sp = (r: Plan, id: string) => r.sprints.find((s) => s.id === id)!;
 
 describe('reviewReadout', () => {
   const a = anItem({ id: 'a', points: 3 });

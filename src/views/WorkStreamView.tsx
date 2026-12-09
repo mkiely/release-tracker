@@ -47,7 +47,7 @@ export function WorkStreamView(props: WorkStreamViewProps) {
               streamItems={filteredItems.filter((i) => i.sprintId === null)}
               notify={notify}
               renderCard={(it) => (
-                <WorkItemCard key={it.id} it={it} releaseTeamId={r.teamId} draggable onOpen={() => onOpenItem(it.id)} />
+                <WorkItemCard key={it.id} it={it} releaseTeamId={r.id} draggable onOpen={() => onOpenItem(it.id)} />
               )}
             />
             {r.sprints.map((sp) => (
@@ -64,7 +64,7 @@ export function WorkStreamView(props: WorkStreamViewProps) {
                   <WorkItemCard
                     key={it.id}
                     it={it}
-                    releaseTeamId={r.teamId}
+                    releaseTeamId={r.id}
                     draggable
                     onOpen={() => onOpenItem(it.id)}
                   />

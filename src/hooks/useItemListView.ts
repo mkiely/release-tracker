@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { backlogPath, planPath } from '../lib/routes';
 import { useNavigate, useParams } from 'react-router-dom';
-import { selBacklogItems, selRelease, selTeam, selUnassignedItems, useStore } from '../store/store';
+import { selBacklogItems, selPlan, selTeam, selUnassignedItems, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { activeSprint, sumPoints } from '../lib/derive';
 import {
@@ -19,7 +20,7 @@ import type { FacetGroup } from '../lib/facets';
 import { useFacetSelections } from './useFacets';
 import { useItemSearch, type ItemSearch } from './useItemSearch';
 import { matchesQuery } from '../lib/search';
-import type { Release, Team, WorkItem } from '../types';
+import type { Plan, Team, WorkItem } from '../types';
 
 /**
  * The two flat item-list screens share one view model:
@@ -35,7 +36,7 @@ export type ItemListVariant = 'backlog' | 'unassigned';
 
 export interface ItemListViewProps {
   variant: ItemListVariant;
-  release: Release;
+  release: Plan;
   team: Team | undefined;
   filteredItems: WorkItem[];
   activeSprintId: string | null;
@@ -72,10 +73,10 @@ function useItemListView(variant: ItemListVariant): ItemListViewProps | null {
   const search = useItemSearch(`${id}:${variant}`);
   const [groupBySprint, setGroupBySprint] = useState(false);
 
-  const r = selRelease(st, id);
+  const r = selPlan(st, id);
   if (!r) return null;
 
-  const team = selTeam(st, r.teamId);
+  const team = selTeam(st, r.id);
   const items = variant === 'backlog' ? selBacklogItems(st, r.id) : selUnassignedItems(st, r.id);
   const act = activeSprint(r);
   const totalPts = sumPoints(items);
@@ -110,8 +111,8 @@ function useItemListView(variant: ItemListVariant): ItemListViewProps | null {
     showStreamColumn: variant === 'backlog',
     onToggleGroupBy: () => setGroupBySprint((v) => !v),
     onHome: () => navigate('/'),
-    onBack: () => navigate(`/releases/${id}`),
-    onOpenTeam: () => { if (r.teamId) openModal({ type: 'team', teamId: r.teamId }); },
+    onBack: () => navigate(planPath(id)),
+    onOpenTeam: () => { if (r.id) openModal({ type: 'team', teamId: r.id }); },
     onNewItem: () => openModal({ type: r.connector ? 'connectorItem' : 'item', releaseId: id, presetStreamId: undefined }),
     onOpenItem: (itemId) => openModal({ type: 'itemDetail', itemId }),
     onToggleFacet: facetState.toggle,
@@ -122,7 +123,7 @@ function useItemListView(variant: ItemListVariant): ItemListViewProps | null {
     },
     onSync: () => onSync(id),
     onPush: () => onPush(id),
-    onNavigateToBacklog: variant === 'backlog' ? undefined : () => navigate(`/releases/${id}/backlog`),
+    onNavigateToBacklog: variant === 'backlog' ? undefined : () => navigate(backlogPath(id)),
     notify,
   };
 }

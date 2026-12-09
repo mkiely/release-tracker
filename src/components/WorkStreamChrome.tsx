@@ -70,7 +70,7 @@ export function WorkStreamChrome({
     <ScreenScaffold
       left={<IconButton icon={Icon.chevLeft} title="Back" onClick={onBack} />}
       crumbs={[
-        { label: 'Releases', icon: Icon.release, onClick: onHome },
+        { label: 'Teams', icon: Icon.team, onClick: onHome },
         { label: r.name, onClick: onBack },
         { label: 'Work stream' },
       ]}

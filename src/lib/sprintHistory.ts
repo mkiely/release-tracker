@@ -11,7 +11,7 @@
 //
 // Like derive.ts: pure, and `today` is always a parameter.
 
-import type { Release, Sprint, SprintReading, SprintReadingItem, Status, WorkItem } from '../types';
+import type { Plan, Sprint, SprintReading, SprintReadingItem, Status, WorkItem } from '../types';
 import { addDays, todayISO, workdaysInRange } from './dates';
 import { streamContention } from './derive';
 import type { ReleaseRetro, SprintAllocation } from './streamAssessment';
@@ -49,7 +49,7 @@ export const readingsIncomplete = (sp: Sprint, today: string = todayISO()): bool
  * doesn't show it Blocked: it was blocked after the record, so only the live stamp
  * can date it.
  */
-export function blockedSinceFromReadings(release: Release, itemId: string): string | null {
+export function blockedSinceFromReadings(release: Plan, itemId: string): string | null {
   const seen = release.sprints
     .flatMap((sp) => [sp.opening, sp.closing])
     .filter((r): r is SprintReading => r != null)
@@ -68,7 +68,7 @@ export function blockedSinceFromReadings(release: Release, itemId: string): stri
 // over live data; it leaves these too. Readings don't record the flag, so it is read
 // from the release as it is now — the same choice the live maths makes.
 
-const mutedIds = (release: Release): Set<string> =>
+const mutedIds = (release: Plan): Set<string> =>
   new Set(release.workStreams.filter((ws) => ws.muted).map((ws) => ws.id));
 
 const counted = (muted: Set<string>) => (x: { workStreamId: string | null }) =>
@@ -114,7 +114,7 @@ const ptsOf = (xs: SprintReadingItem[]) => xs.reduce((a, x) => a + (x.points ?? 
 /** What a sprint committed to, gained, dropped, finished and left — from its own
  *  readings. Null until the sprint has both (an unobserved sprint has neither; a
  *  stamped one always has both, so null means "never seen"). */
-export function sprintReview(release: Release, sprint: Sprint, today: string = todayISO()): SprintReview | null {
+export function sprintReview(release: Plan, sprint: Sprint, today: string = todayISO()): SprintReview | null {
   if (!sprint.opening || !sprint.closing) return null;
   const keep = counted(mutedIds(release));
   const opening = sprint.opening.items.filter(keep);
@@ -182,7 +182,7 @@ export interface CarriedItem {
  * not a standup one — and `items` should be the release's current items for that
  * reason.
  */
-export function carryOver(release: Release, items: WorkItem[], today: string = todayISO()): CarriedItem[] {
+export function carryOver(release: Plan, items: WorkItem[], today: string = todayISO()): CarriedItem[] {
   const keep = counted(mutedIds(release));
   const slipsById = new Map<string, string[]>();
   for (const sp of release.sprints) {
@@ -238,7 +238,7 @@ export interface SprintScope {
  * the no-stream bucket in, as the live totals count it), a stream id for that
  * stream, or null for the no-stream bucket alone.
  */
-export function scopeSeries(release: Release, workStreamId?: string | null): SprintScope[] {
+export function scopeSeries(release: Plan, workStreamId?: string | null): SprintScope[] {
   const pick =
     workStreamId === undefined
       ? counted(mutedIds(release))
@@ -297,7 +297,7 @@ export interface ScopeChange {
  * as it does in every scoped total): the per-stream list names streams, so an
  * unscoped one would reveal what the sharer left out.
  */
-export function scopeChange(release: Release, onlyStreamIds: ReadonlySet<string> | null = null): ScopeChange {
+export function scopeChange(release: Plan, onlyStreamIds: ReadonlySet<string> | null = null): ScopeChange {
   const unmuted = counted(mutedIds(release));
   const keep = (s: { workStreamId: string | null }) =>
     unmuted(s) && (onlyStreamIds === null || s.workStreamId === null || onlyStreamIds.has(s.workStreamId));
@@ -371,7 +371,7 @@ export interface SprintInjection {
  * the backlog is sprint churn without being new scope, and a newly written ticket
  * may be new scope without entering any sprint.
  */
-export function sprintInjection(release: Release, today: string = todayISO()): SprintInjection {
+export function sprintInjection(release: Plan, today: string = todayISO()): SprintInjection {
   const reviews = release.sprints.map((sp) => sprintReview(release, sp, today)).filter((r): r is SprintReview => r !== null);
   const addedPts = reviews.reduce((a, r) => a + r.pts.added, 0);
   const committedPts = reviews.reduce((a, r) => a + r.pts.committed, 0);
@@ -414,7 +414,7 @@ export interface HistoricContention {
  * deleted since still counts: it was real at the time. Pass the release's
  * `assessRelease` result as `retro` for the unobserved sprints' fallback.
  */
-export function historicContention(release: Release, retro: ReleaseRetro): HistoricContention {
+export function historicContention(release: Plan, retro: ReleaseRetro): HistoricContention {
   const muted = mutedIds(release);
   const perSprint: HistoricAllocation[] = retro.perSprint.map((estimate) => {
     const { sprint } = estimate;

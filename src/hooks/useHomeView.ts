@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
+import { planPath } from '../lib/routes';
 import { useNavigate } from 'react-router-dom';
-import { selItemsFor, selReleases, selTeam, useStore, getActions } from '../store/store';
+import { selItemsFor, selPlans, selTeam, useStore, getActions } from '../store/store';
 import { connectorLabel, syncClient, type ConnectorMeta } from '../sync/client';
 import { useApp } from '../app-context';
-import type { Release, Team } from '../types';
+import type { Plan, Team } from '../types';
 import type React from 'react';
 
 export interface ReleaseCardData {
-  release: Release;
+  release: Plan;
   team: Team | undefined;
   itemCount: number;
   doneRatio: number;
@@ -28,7 +29,7 @@ export interface HomeViewProps {
   onSetConfig: (key: string, value: string) => void;
   onCreate: () => void;
   onLoadDemo: () => void;
-  onDeleteRelease: (e: React.MouseEvent, release: Release) => void;
+  onDeleteRelease: (e: React.MouseEvent, release: Plan) => void;
   onNavigateToRelease: (id: string) => void;
   onNavigateToTeams: () => void;
   onNavigateToPortfolio: () => void;
@@ -68,8 +69,8 @@ export function useHomeView(): HomeViewProps {
   const configComplete = !meta || meta.configFields.every((f) => !f.required || config[f.key]?.trim());
   const canCreate = !!name.trim() && !!meta && configComplete;
 
-  const releases: ReleaseCardData[] = selReleases(st).map((r) => {
-    const team = selTeam(st, r.teamId);
+  const releases: ReleaseCardData[] = selPlans(st).map((r) => {
+    const team = selTeam(st, r.id);
     const items = selItemsFor(st, r.id);
     const done = items.length ? items.filter((i) => i.status === 'Complete').length / items.length : 0;
     return {
@@ -84,7 +85,7 @@ export function useHomeView(): HomeViewProps {
   const onCreate = () => {
     if (!meta) return;
     const r = getActions().connectTeam({ name: name.trim(), connector: { type: connType, config } });
-    navigate(`/releases/${r.id}`);
+    navigate(planPath(r.id));
   };
 
   return {
@@ -111,7 +112,7 @@ export function useHomeView(): HomeViewProps {
         onConfirm: () => getActions().deleteRelease(r.id),
       });
     },
-    onNavigateToRelease: (id) => navigate(`/releases/${id}`),
+    onNavigateToRelease: (id) => navigate(planPath(id)),
     onNavigateToTeams: () => navigate('/teams'),
     onNavigateToPortfolio: () => navigate('/portfolio'),
   };

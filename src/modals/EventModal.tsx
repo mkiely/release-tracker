@@ -3,14 +3,14 @@
 
 import { useState } from 'react';
 import { between, fmtShort } from '../lib/dates';
-import { getActions, selRelease, useStore } from '../store/store';
+import { getActions, selPlan, useStore } from '../store/store';
 import { Icon } from '../components/Icon';
 import { Modal, PButton, PField, PInput } from '../components/primitives';
 import { Callout } from '../components/ui/Callout';
 import modalStyles from './modals.module.css';
 
 export function EventModal({ releaseId, eventId, onClose }: { releaseId: string; eventId?: string; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId))!;
+  const r = useStore((s) => selPlan(s, releaseId))!;
   const existing = eventId ? r.events.find((e) => e.id === eventId) : null;
   const editing = !!existing;
   const [label, setLabel] = useState(existing ? existing.label : '');
@@ -68,14 +68,14 @@ export function EventModal({ releaseId, eventId, onClose }: { releaseId: string;
       <Callout tone={sp ? 'active' : 'neutral'}>
         <>
           {!date ? (
-            'Pick a date within the release to place this event on a sprint.'
+            'Pick a date within the plan to place this event on a sprint.'
           ) : sp ? (
             <>
               Falls inside <strong className="ink">{sp.name}</strong> ({fmtShort(sp.startISO)} – {fmtShort(sp.endISO)}) — it'll
               show on that sprint row.
             </>
           ) : (
-            'That date is outside the release range.'
+            'That date is outside the plan’s sprints.'
           )}
         </>
       </Callout>

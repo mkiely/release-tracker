@@ -1,13 +1,14 @@
-import type { ReleaseViewProps, StreamRowData } from '../hooks/useReleaseView';
+import type { ReleaseViewProps, StreamRowData } from '../hooks/usePlanView';
+import { CompletedStreamsFold } from '../components/Fold';
 import type { StreamHealth } from '../lib/derive';
 import { SegBar } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
-import { ReleaseChrome } from '../components/ReleaseChrome';
+import { TeamChrome } from '../components/TeamChrome';
 import { Sparkline, CompletionRing } from '../components/Trend';
 import { statusVars } from '../components/statusVars';
 import { StreamAssessmentChips } from '../components/StreamAssessmentChips';
 import { VerdictLine } from '../components/VerdictLine';
-import styles from './ReleaseTable.module.css';
+import styles from './PlanTable.module.css';
 
 /** Remaining work, broken down by status — the "why" behind what's left. */
 function RemainingChips({ health }: { health: StreamHealth }) {
@@ -144,10 +145,20 @@ function StreamRow({
 
 /** The release plan as a table, indexed by work stream: a row per stream against
  *  sprint columns, with the capacity-fit verdict and planning runway per row. */
-export function ReleaseStreamTable(props: ReleaseViewProps) {
-  const { release: r, streamRows, onNavigateToStream, onNavigateToUnassigned, onOpenStreamHealth, onEditStream, overAllocated, engineersRequiredTotal, contributingCount } = props;
+export function PlanStreamTable(props: ReleaseViewProps) {
+  const { release: r, streamRows, completedStreamRows, completedOpen, onToggleCompleted, onNavigateToStream, onNavigateToUnassigned, onOpenStreamHealth, onEditStream, overAllocated, engineersRequiredTotal, contributingCount } = props;
+  const renderRow = (row: StreamRowData) => (
+    <StreamRow
+      key={row.ws ? row.ws.id : '__unassigned__'}
+      row={row}
+      onNavigateToStream={onNavigateToStream}
+      onNavigateToUnassigned={onNavigateToUnassigned}
+      onOpenStreamHealth={onOpenStreamHealth}
+      onEditStream={onEditStream}
+    />
+  );
   return (
-    <ReleaseChrome {...props}>
+    <TeamChrome {...props}>
       <div className={styles.body}>
         {overAllocated && (
           <div className={styles.allocNote}>
@@ -158,23 +169,19 @@ export function ReleaseStreamTable(props: ReleaseViewProps) {
             </span>
           </div>
         )}
-        {streamRows.length === 0 ? (
+        {streamRows.length === 0 && completedStreamRows.length === 0 ? (
           <EmptyState style={{ margin: 24 }}>
-            {r.connector ? 'No work streams yet. Run a sync to populate the release.' : 'No work streams yet.'}
+            {r.connector ? 'No work streams yet. Run a sync to populate the plan.' : 'No work streams yet.'}
           </EmptyState>
         ) : (
-          streamRows.map((row) => (
-            <StreamRow
-              key={row.ws ? row.ws.id : '__unassigned__'}
-              row={row}
-              onNavigateToStream={onNavigateToStream}
-              onNavigateToUnassigned={onNavigateToUnassigned}
-              onOpenStreamHealth={onOpenStreamHealth}
-              onEditStream={onEditStream}
-            />
-          ))
+          streamRows.map(renderRow)
+        )}
+        {completedStreamRows.length > 0 && (
+          <CompletedStreamsFold count={completedStreamRows.length} open={completedOpen} onToggle={onToggleCompleted} flush>
+            {completedStreamRows.map(renderRow)}
+          </CompletedStreamsFold>
         )}
       </div>
-    </ReleaseChrome>
+    </TeamChrome>
   );
 }

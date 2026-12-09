@@ -9,7 +9,7 @@
 import { fmtShort, todayISO } from '../lib/dates';
 import { sprintReview } from '../lib/sprintHistory';
 import { ptsLabel, readingCaveats, reviewReadout } from '../lib/historyReadouts';
-import { selRelease, useStore } from '../store/store';
+import { selPlan, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
 import { Modal, PButton } from '../components/primitives';
@@ -18,7 +18,7 @@ import { Row, GoneModal } from './parts';
 import modalStyles from './modals.module.css';
 
 export function SprintReviewModal({ releaseId, sprintId, onClose }: { releaseId: string; sprintId: string; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId));
+  const r = useStore((s) => selPlan(s, releaseId));
   const allItems = useStore((s) => s.items);
   const { openModal } = useApp();
 
@@ -110,7 +110,7 @@ function ReviewItemRow({ reading, live, onOpen }: { reading: SprintReadingItem; 
   const content = (
     <>
       <span className="mono t3">{reading.key}</span>
-      <span className={modalStyles.itemRowSubject}>{live ? live.subject : <span className="t3">no longer in this release</span>}</span>
+      <span className={modalStyles.itemRowSubject}>{live ? live.subject : <span className="t3">no longer on this plan</span>}</span>
       <span className="mono t3">{reading.points == null ? '—' : ptsLabel(reading.points)}</span>
     </>
   );

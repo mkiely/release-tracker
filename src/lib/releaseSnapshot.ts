@@ -15,6 +15,7 @@
 // in a request, so the (potentially large) analysis blob never reaches a server even
 // if the viewer is hosted somewhere with request logging.
 
+import { planStartISO } from './plan';
 import { MAX_URL_LENGTH, decodeJson, encodeJson } from './urlCodec';
 import type { HealthVerdict, RunwayVerdict, VelocityAttainment, VelocitySuggestion } from './derive';
 import {
@@ -36,7 +37,7 @@ import { sortStreams } from './streamOrder';
 import { between, dOf, fmtShort, todayISO } from './dates';
 import { carryOver, historicContention, readingsIncomplete, scopeChange, sprintInjection, sprintReview } from './sprintHistory';
 import { recordedBurn, scopeChangeReadout } from './historyReadouts';
-import type { Release, StatusSeg, Roster, WorkItem } from '../types';
+import type { Plan, StatusSeg, Roster, WorkItem } from '../types';
 
 /** Hash-fragment key carrying an encoded snapshot payload (`…/summary.html#s=…`). */
 export const SNAPSHOT_PARAM = 's';
@@ -338,7 +339,7 @@ const stripUnpointed = (summary: string): string => summary.replace(/\s*·\s*\d+
  * and velocity). Pure and store-free.
  */
 export function buildSnapshot(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   opts: BuildSnapshotOptions = {},
@@ -349,9 +350,10 @@ export function buildSnapshot(
   const active = release.sprints.find((sp) => between(today, sp.startISO, sp.endISO)) ?? null;
   const last = release.sprints.length ? release.sprints[release.sprints.length - 1] : null;
 
+  const startISO = planStartISO(release);
   const dateRange = last
-    ? `${fmtShort(release.startISO)} – ${fmtShort(last.endISO)}, ${dOf(last.endISO).getFullYear()}`
-    : `${fmtShort(release.startISO)}, ${dOf(release.startISO).getFullYear()}`;
+    ? `${fmtShort(startISO)} – ${fmtShort(last.endISO)}, ${dOf(last.endISO).getFullYear()}`
+    : `${fmtShort(startISO)}, ${dOf(startISO).getFullYear()}`;
 
   // Active stream facets (build + connector-declared): drop hidden streams from the
   // per-stream sections and the contention math, exactly as the TSV export does.
@@ -627,7 +629,7 @@ function blockedTally(items: WorkItem[], today: string): { blocked?: NonNullable
  *  describe the team's sprints and so ignore the share scope, like the sprint table;
  *  scope and carry-over name or count streams, so they are narrowed to it. */
 function historyBlock(
-  release: Release,
+  release: Plan,
   items: WorkItem[],
   visible: ReadonlySet<string> | null,
   today: string,
@@ -690,7 +692,7 @@ export type SnapshotLinkResult =
  * producing a truncatable link.
  */
 export async function buildSnapshotUrl(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   base: string,

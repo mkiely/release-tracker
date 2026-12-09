@@ -3,6 +3,7 @@
 // all: one work stream per awkward shape, for validating against. See that module
 // for why the demos can't do that job.
 
+import { planOfRelease } from './plan';
 import { SCHEMA_VERSION, SPRINT_LEN_DAYS, type AppState, type Build, type ItemType, type LegacyWorkItem, type PlanningState, type Release, type Sprint, type Status, type WorkStream } from '../types';
 import { migrateToTeams } from '../store/seedChoice';
 import { addDays, buildSprints, dOf, todayISO, uid } from './dates';
@@ -577,7 +578,7 @@ export function seed(): AppState {
   // with no history is one of the shapes it exists to exercise.
   const withHistory = (r: Release, story: SeedStory): Release => ({
     ...r,
-    sprints: seedSprintHistory(r, teams.find((t) => t.id === r.teamId), itemsWithBaseline, today, story),
+    sprints: seedSprintHistory(planOfRelease(r, teams.find((t) => t.id === r.teamId)), teams.find((t) => t.id === r.teamId), itemsWithBaseline, today, story),
   });
 
   // Edge cases last: the home list should open on the two demos, with the
@@ -588,7 +589,7 @@ export function seed(): AppState {
   // release has no readings; the live stamp dates its blocked items on load.
   const byId = new Map(releases.map((r) => [r.id, r]));
   const dated = (it: LegacyWorkItem): LegacyWorkItem =>
-    it.status === 'Blocked' ? { ...it, blockedSinceISO: blockedSinceFromReadings(byId.get(it.releaseId)!, it.id) } : it;
+    it.status === 'Blocked' ? { ...it, blockedSinceISO: blockedSinceFromReadings(planOfRelease(byId.get(it.releaseId)!), it.id) } : it;
 
   const legacyItems = [...itemsWithBaseline, ...edge.items.map((it) => ({
     ...it,
@@ -604,7 +605,7 @@ export function seed(): AppState {
     teams: moved.teams,
     items: moved.items,
     builds,
-    // Old demo links (/releases/rel_nexus) keep working.
+    // Old demo links (/releases/rel_nexus) land on the team (lib/routes).
     meta: { lastSyncISO: null, releaseRedirects: moved.redirects },
   };
 }

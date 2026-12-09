@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { fmtShort, workdaysInRange } from '../lib/dates';
 import { capPct, fullCap, sprintVel } from '../lib/derive';
-import { getActions, selRelease, selTeam, useStore } from '../store/store';
+import { getActions, selPlan, selTeam, useStore } from '../store/store';
 import { Icon } from '../components/Icon';
 import { Modal, PButton, PField, PInput } from '../components/primitives';
 import { CalcCard } from '../components/ui/Callout';
@@ -13,8 +13,8 @@ import modalStyles from './modals.module.css';
 import styles from './SprintModal.module.css';
 
 export function SprintModal({ releaseId, sprintId, onClose }: { releaseId: string; sprintId: string; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId))!;
-  const team = useStore((s) => selTeam(s, r.teamId));
+  const r = useStore((s) => selPlan(s, releaseId))!;
+  const team = useStore((s) => selTeam(s, r.id));
   const sp = r.sprints.find((s) => s.id === sprintId)!;
   const isConnector = !!r.connector;
   const [name, setName] = useState(sp.name);

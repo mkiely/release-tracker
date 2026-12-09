@@ -12,7 +12,7 @@ import {
   type AppState,
   type AttrValue,
   type ItemType,
-  type Release,
+  type Plan,
   type ReleaseConnector,
   type ReleaseEvent,
   type Roster,
@@ -129,11 +129,11 @@ export interface Actions {
   /** A new team whose plan, roster and calendar all come from a connector on its
    *  first sync. The only way to start a plan: without a connector the app runs on
    *  demo data alone (docs/team-timeline.md). Returns the team's plan view. */
-  connectTeam: (input: { name: string; connector: ReleaseConnector }) => Release;
+  connectTeam: (input: { name: string; connector: ReleaseConnector }) => Plan;
   /** Recreate a connected team from a decoded share payload: connector config +
    *  local metadata (events, sprints incl. days off). No work items/streams — those
    *  arrive on the recipient's first sync, as does the roster. */
-  importSharedRelease: (payload: SharePayload) => Release;
+  importSharedRelease: (payload: SharePayload) => Plan;
   /** Clear a team's plan — calendar, streams, events, connector and items — and keep
    *  its roster. What deleting a release from the home list now means. */
   deleteRelease: (id: string) => void;
@@ -211,7 +211,7 @@ export function createActions(ctx: ActionContext): Actions {
   };
 
   // A team's plan, as the release view the rest of this file was written against.
-  const release = (id: string): Release | undefined => {
+  const release = (id: string): Plan | undefined => {
     const team = ctx.snapshot().teams.find((t) => t.id === id);
     return team && planOf(team);
   };

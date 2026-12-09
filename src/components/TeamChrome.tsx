@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { ReleaseViewProps } from '../hooks/useReleaseView';
+import type { ReleaseViewProps } from '../hooks/usePlanView';
 import { missingCapabilities } from '../lib/connectorFields';
 import { SyncControls } from './AppChrome';
 import chromeStyles from './AppChrome.module.css';
@@ -16,28 +16,25 @@ import { VDivider } from './VDivider';
 import { AxisModeStore, useAxisMode, type AxisMode } from '../store/axisMode';
 import { useAutoSync } from '../hooks/useAutoSync';
 import { useNarrowChrome } from '../hooks/useMediaQuery';
-import styles from './ReleaseChrome.module.css';
+import styles from './TeamChrome.module.css';
 
-/** Most overriding streams the freeze readout's tooltip names before it summarizes
- *  the rest — a title attribute that runs past a handful of lines stops being read. */
+/** Most streams the freeze readout's tooltip names before it summarizes the rest —
+ *  a title attribute that runs past a handful of lines stops being read. */
 const FREEZE_TOOLTIP_MAX = 6;
 
-/** Tooltip for the freeze readout: the release date, then which streams override it
- *  and when. The count alone left the "+N" undiscoverable — you had to open every
- *  stream's assessment modal in turn to find out who was behind it. */
-function freezeTitle(codeFreezeISO: string, overrides: Array<{ name: string; dateISO: string }>): string {
-  const head = `Release code freeze ${fmtShort(codeFreezeISO)}`;
-  if (overrides.length === 0) return `${head}. Click to edit.`;
-  const lines = overrides.slice(0, FREEZE_TOOLTIP_MAX).map((o) => {
-    const rel = o.dateISO < codeFreezeISO ? ' (earlier)' : o.dateISO > codeFreezeISO ? ' (later)' : '';
-    return `\xb7 ${o.name} — ${fmtShort(o.dateISO)}${rel}`;
-  });
-  const rest = overrides.length - lines.length;
+/** Tooltip for the freeze readout: the plan-wide date, then every stream with a
+ *  deadline of its own — a build it targets, a missed build it now tracks, or an
+ *  override — and when. The count alone left the "+N" undiscoverable. */
+function freezeTitle(codeFreezeISO: string, deadlines: Array<{ name: string; dateISO: string; source: string }>): string {
+  const head = `Plan code freeze ${fmtShort(codeFreezeISO)}`;
+  if (deadlines.length === 0) return `${head}. Click to edit.`;
+  const lines = deadlines.slice(0, FREEZE_TOOLTIP_MAX).map((d) => `\xb7 ${d.name} — ${fmtShort(d.dateISO)} (${d.source})`);
+  const rest = deadlines.length - lines.length;
   if (rest > 0) lines.push(`\xb7 +${rest} more`);
-  return [`${head}`, `Overridden by ${overrides.length} work stream${overrides.length === 1 ? '' : 's'}:`, ...lines, 'Click to edit.'].join('\n');
+  return [head, `${deadlines.length} work stream${deadlines.length === 1 ? ' has its' : 's have their'} own deadline:`, ...lines, 'Click to edit.'].join('\n');
 }
 
-type ReleaseChromeProps = Pick<
+type TeamChromeProps = Pick<
   ReleaseViewProps,
   | 'release'
   | 'team'
@@ -66,17 +63,17 @@ type ReleaseChromeProps = Pick<
   | 'onNewStream'
   | 'onEditCodeFreeze'
   | 'codeFreezeISO'
-  | 'freezeOverrides'
+  | 'streamDeadlines'
   | 'onSync'
   | 'onPush'
 > & { children: ReactNode };
 
 /**
- * Shared chrome for every Release presenter (card/table × sprint/stream): the
+ * Shared chrome for every team-plan presenter (card/table × sprint/stream): the
  * TopBar and the toolbar row (stream filters + axis toggle). Presenters render
  * only the body.
  */
-export function ReleaseChrome({
+export function TeamChrome({
   release: r,
   team,
   dateRange,
@@ -104,18 +101,18 @@ export function ReleaseChrome({
   onNewStream,
   onEditCodeFreeze,
   codeFreezeISO,
-  freezeOverrides,
+  streamDeadlines,
   onSync,
   onPush,
   children,
-}: ReleaseChromeProps) {
+}: TeamChromeProps) {
   const axis = useAxisMode();
   // Collapse ladder: below this width the "add" zone drops to icon-only, before
   // anything in the navigate or exchange zones gives ground.
   const narrow = useNarrowChrome();
-  // Background auto-sync while this release is open, at its configured cadence (off by default).
+  // Background auto-sync while this plan is open, at its configured cadence (off by default).
   useAutoSync(r);
-  // Capability handshake verdict, from the release's catalog snapshot: which
+  // Capability handshake verdict, from the team's catalog snapshot: which
   // semantic concepts this connector can't express (degraded app features).
   const degraded = missingCapabilities(r.catalog?.itemTypes);
 
@@ -133,11 +130,11 @@ export function ReleaseChrome({
     overAllocated ? 'capacity' : runwayAlarmCount > 0 || reservationRebalance ? 'runway' : 'velocity';
   const metricsTitle = metricsBad
     ? metricsIssues.join(' · ') + (reservationRebalance ? ` · ${reservationRebalance}` : '')
-    : reservationRebalance ?? 'Release analysis — velocity, capacity, planning runway';
+    : reservationRebalance ?? 'Analysis — velocity, capacity, planning runway';
   return (
     <ScreenScaffold
       left={<IconButton icon={Icon.chevLeft} title="Back" onClick={onBack} />}
-      crumbs={[{ label: 'Releases', onClick: onBack }, { label: r.name }]}
+      crumbs={[{ label: 'Teams', onClick: onBack }, { label: r.name }]}
       title={r.name}
       titleIcon={Icon.release}
       sub={
@@ -168,13 +165,13 @@ export function ReleaseChrome({
             type="button"
             className={styles.freezeTag}
             onClick={onEditCodeFreeze}
-            title={freezeTitle(codeFreezeISO, freezeOverrides)}
+            title={freezeTitle(codeFreezeISO, streamDeadlines)}
           >
             {Icon.snowflake}
             Freeze {fmtShort(codeFreezeISO)}
-            {freezeOverrides.length > 0 && (
+            {streamDeadlines.length > 0 && (
               <span className="mono" style={{ fontSize: 'var(--rt-fs-micro)', fontWeight: 'var(--rt-fw-semibold)', marginLeft: 2 }}>
-                +{freezeOverrides.length}
+                +{streamDeadlines.length}
               </span>
             )}
           </button>
@@ -193,7 +190,7 @@ export function ReleaseChrome({
         <>
           {/* Navigate — destinations. Never collapses. */}
           <span className={`${chromeStyles.actionZone} ${chromeStyles.navZone}`}>
-            <PButton variant="subtle" sm icon={Icon.backlog} onClick={onNavigateToBacklog} title="All incomplete work in this release">
+            <PButton variant="subtle" sm icon={Icon.backlog} onClick={onNavigateToBacklog} title="All incomplete work on this plan">
               Backlog
             </PButton>
             <PButton
@@ -282,7 +279,7 @@ export function ReleaseChrome({
           </div>
           <div className={styles.axisSlot}>
             <SegmentedToggle<AxisMode>
-              ariaLabel="Index release by"
+              ariaLabel="Index plan by"
               value={axis}
               onChange={AxisModeStore.set}
               options={[

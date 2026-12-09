@@ -53,7 +53,7 @@ export function ItemListView(props: ItemListViewProps) {
   const emptyMessage = isFiltered
     ? 'No items match the current filters.'
     : variant === 'backlog'
-      ? 'Backlog is clear — no incomplete work in this release.'
+      ? 'Backlog is clear — no incomplete work on this plan.'
       : 'No unassigned items — all work has been organized into streams.';
 
   const streamNameById = new Map(r.workStreams.map((ws) => [ws.id, ws.name]));

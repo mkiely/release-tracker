@@ -62,7 +62,7 @@ export function StreamGantt({
   if (!window || rows.length === 0) {
     return (
       <p className={styles.empty}>
-        {!window ? 'This release has no sprints yet, so there is no calendar to lay work out on.' : 'No work streams to show.'}
+        {!window ? 'This team has no sprints yet, so there is no calendar to lay work out on.' : 'No work streams to show.'}
       </p>
     );
   }

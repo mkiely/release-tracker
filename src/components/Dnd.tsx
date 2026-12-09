@@ -2,7 +2,7 @@
 // capacity meter.
 
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import type { Release, Sprint, Team, WorkItem } from '../types';
+import type { Plan, Sprint, Team, WorkItem } from '../types';
 import { fmtShort } from '../lib/dates';
 import { sprintVel, sumPoints, type EventChip } from '../lib/derive';
 import { getActions } from '../store/store';
@@ -268,7 +268,7 @@ export function SprintRail({
   onGo,
   notify,
 }: {
-  release: Release;
+  release: Plan;
   currentSprintId: string | null;
   team: Team | undefined;
   allItems: WorkItem[];

@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { between, fmtShort } from '../lib/dates';
 import { effectiveCodeFreeze, freezeOverrides } from '../lib/derive';
-import { getActions, selRelease, useStore } from '../store/store';
+import { getActions, selPlan, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
 import { Modal, PButton, PField, PInput } from '../components/primitives';
@@ -13,7 +13,7 @@ import { FreezeOverrideList } from '../components/ui/FreezeOverrideList';
 import modalStyles from './modals.module.css';
 
 export function CodeFreezeModal({ releaseId, onClose }: { releaseId: string; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId))!;
+  const r = useStore((s) => selPlan(s, releaseId))!;
   const { openModal } = useApp();
   const isOverride = r.codeFreezeISO != null;
   const [date, setDate] = useState(effectiveCodeFreeze(r));
@@ -54,13 +54,13 @@ export function CodeFreezeModal({ releaseId, onClose }: { releaseId: string; onC
         </>
       }
     >
-      <PField label="Code check-in deadline" hint="defaults to the release's last sprint end when not set explicitly">
+      <PField label="Code check-in deadline" hint="the plan-wide default: streams with a target build use its freeze instead; with neither, the last sprint's end">
         <PInput autoFocus type="date" value={date} min={minDate} onChange={(e) => setDate(e.target.value)} />
       </PField>
       <Callout tone={sp ? 'warning' : 'neutral'}>
         <>
           {!date ? (
-            'Pick the date code must be checked in for this release.'
+            'Pick the date code must be checked in for this plan.'
           ) : sp ? (
             <>
               Falls inside <strong className="ink">{sp.name}</strong> ({fmtShort(sp.startISO)} – {fmtShort(sp.endISO)}) — it'll
@@ -68,7 +68,7 @@ export function CodeFreezeModal({ releaseId, onClose }: { releaseId: string; onC
               work streams can override this in their own settings.
             </>
           ) : (
-            "That date falls outside the release's current sprints."
+            "That date falls outside the plan's current sprints."
           )}
         </>
       </Callout>

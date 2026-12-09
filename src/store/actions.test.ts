@@ -5,11 +5,11 @@
 // singleton's load()/persist() touch localStorage, and syncRelease dispatches a
 // window CustomEvent. The async sync/push actions mock the syncClient seam.
 
-import { selReleases } from './selectors';
+import { selPlans } from './selectors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SPRINT_COUNT, SCHEMA_VERSION } from '../types';
 import { aTeam, anItem, aSyncedItem } from '../test/factories';
-import type { Release, ReleaseConnector, Team, WorkItem } from '../types';
+import type { Plan, ReleaseConnector, Team, WorkItem } from '../types';
 import { buildSprints } from '../lib/dates';
 import { planOf } from '../lib/plan';
 import type { ConnectorItemType, TeamSyncPayload } from '../sync/schema';
@@ -89,7 +89,7 @@ beforeEach(() => {
  * so this is the arrangement step, not an action under test. The plan goes on the
  * team `teamId` names when that team exists and has none; otherwise on a new team.
  */
-function givenPlan(input: { name: string; startISO: string; teamId: string; connector?: ReleaseConnector; sprintCount?: number }): Release {
+function givenPlan(input: { name: string; startISO: string; teamId: string; connector?: ReleaseConnector; sprintCount?: number }): Plan {
   const existing = getState().teams.find((t) => t.id === input.teamId && t.sprints.length === 0 && !t.connector);
   const team: Team = aTeam({
     ...(existing ?? { id: `team_${input.name.toLowerCase().replace(/\W/g, '')}_${getState().teams.length}`, members: [] }),
@@ -153,7 +153,7 @@ describe('connectTeam', () => {
     expect(r.sync).toBeNull();
     const team = getState().teams.find((t) => t.id === r.id)!;
     expect(team).toMatchObject({ name: 'Orion', members: [], velocity: 0 });
-    expect(r.teamId).toBe(team.id);
+    expect(r.id).toBe(team.id);
   });
 });
 
@@ -169,7 +169,7 @@ describe('deleteRelease', () => {
     expect(team.members.map((m) => m.name)).toEqual(['Ada']);
     expect(team.velocity).toBe(20);
     expect(getState().items).toEqual([]);
-    expect(selReleases(getState())).toEqual([]);
+    expect(selPlans(getState())).toEqual([]);
   });
 });
 
@@ -190,7 +190,7 @@ describe('createTeam', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
     expect(t.sprints).toEqual([]);
     expect(t.connector).toBeNull();
-    expect(selReleases(getState())).toEqual([]);
+    expect(selPlans(getState())).toEqual([]);
   });
 });
 
@@ -200,7 +200,7 @@ describe('createWorkStream', () => {
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
     const ws = A().createWorkStream(r.id, 'API');
     expect(ws).not.toBeNull();
-    expect(selReleases(getState())[0].workStreams.map((w) => w.name)).toEqual(['API']);
+    expect(selPlans(getState())[0].workStreams.map((w) => w.name)).toEqual(['API']);
     expect(ws!.engineersRequired).toBeNull();
   });
 
@@ -214,12 +214,12 @@ describe('createEvent', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
     A().createEvent(r.id, { label: 'Code freeze', dateISO: '2026-05-01' });
-    expect(selReleases(getState())[0].events).toMatchObject([{ label: 'Code freeze', dateISO: '2026-05-01' }]);
+    expect(selPlans(getState())[0].events).toMatchObject([{ label: 'Code freeze', dateISO: '2026-05-01' }]);
   });
 
   it('no-ops silently for an unknown release id', () => {
     expect(() => A().createEvent('nope', { label: 'X', dateISO: '2026-05-01' })).not.toThrow();
-    expect(selReleases(getState())).toHaveLength(0);
+    expect(selPlans(getState())).toHaveLength(0);
   });
 });
 
@@ -228,7 +228,7 @@ describe('updateSprint', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id, sprintCount: 2 });
     A().updateSprint(r.id, r.sprints[0].id, { daysOff: 4 });
-    const after = selReleases(getState())[0].sprints;
+    const after = selPlans(getState())[0].sprints;
     expect(after[0].daysOff).toBe(4);
     expect(after[1].daysOff).toBe(0);
   });
@@ -334,9 +334,9 @@ describe('syncRelease', () => {
     expect(client.syncTeam).toHaveBeenCalledOnce();
     const after = getState();
     expect(after.meta.lastSyncISO).not.toBeNull();
-    expect(selReleases(after)[0].sync?.state).toBe('ok');
+    expect(selPlans(after)[0].sync?.state).toBe('ok');
     // applySync upserted the mapped work stream + item.
-    expect(selReleases(after)[0].workStreams.map((w) => w.externalId)).toContain('EPIC-A');
+    expect(selPlans(after)[0].workStreams.map((w) => w.externalId)).toContain('EPIC-A');
     expect(after.items.map((i) => i.externalId)).toContain('EXT-1');
   });
 
@@ -348,7 +348,7 @@ describe('syncRelease', () => {
 
     await A().syncRelease(r.id);
 
-    const catalog = selReleases(getState())[0].catalog;
+    const catalog = selPlans(getState())[0].catalog;
     expect(catalog?.itemTypes).toEqual([STORY_TYPE]);
     expect(catalog?.statuses).toEqual([]);
     expect(catalog?.workStreamFields).toEqual(streamFields);
@@ -362,7 +362,7 @@ describe('syncRelease', () => {
     const out = await A().syncRelease(r.id);
 
     expect(out).toMatchObject({ ok: false, reason: 'error', message: 'boom' });
-    expect(selReleases(getState())[0].sync?.state).toBe('error');
+    expect(selPlans(getState())[0].sync?.state).toBe('error');
   });
 
   it('refuses a sync service without team sync, saying to update it, and never pulls', async () => {
@@ -374,7 +374,7 @@ describe('syncRelease', () => {
     expect(out).toMatchObject({ ok: false, reason: 'error' });
     expect(out.ok === false && out.message).toContain('Update the sync service');
     expect(client.syncTeam).not.toHaveBeenCalled();
-    expect(selReleases(getState())[0].sync?.state).toBe('error');
+    expect(selPlans(getState())[0].sync?.state).toBe('error');
   });
 });
 
@@ -509,7 +509,7 @@ describe('pushRelease', () => {
     };
     client.listConnectors.mockResolvedValue([acmeMeta({ itemTypes: [sprintOnly] })]);
     setupDirty({ dirtyFields: ['points'], itemType: { id: 'acme_story', label: 'Story' } });
-    expect(await A().pushRelease(selReleases(getState())[0].id)).toMatchObject({ ok: false, reason: 'nothing-to-push' });
+    expect(await A().pushRelease(selPlans(getState())[0].id)).toMatchObject({ ok: false, reason: 'nothing-to-push' });
     expect(client.push).not.toHaveBeenCalled();
   });
 
@@ -518,14 +518,14 @@ describe('pushRelease', () => {
     client.push.mockResolvedValue({ pushed: 1, failed: 0, errors: [] });
     const { itemId } = setupDirty();
 
-    const out = await A().pushRelease(selReleases(getState())[0].id);
+    const out = await A().pushRelease(selPlans(getState())[0].id);
 
     expect(out.ok).toBe(true);
     expect(client.push).toHaveBeenCalledOnce();
     const pushed = getState().items.find((i) => i.id === itemId)!;
     expect(pushed.dirtyFields).toEqual([]);
     expect(pushed.syncedValues).toEqual({ points: 13, sprint: null });
-    expect(selReleases(getState())[0].sync?.state).toBe('ok');
+    expect(selPlans(getState())[0].sync?.state).toBe('ok');
   });
 
   // A push is not all-or-nothing. These pin the two halves the old string[] shape
@@ -540,7 +540,7 @@ describe('pushRelease', () => {
     });
     const { itemId } = setupDirty();
 
-    const out = await A().pushRelease(selReleases(getState())[0].id);
+    const out = await A().pushRelease(selPlans(getState())[0].id);
 
     // Nothing landed at all, so this one is an outright failure — but it carries
     // the attribution rather than a joined string.
@@ -599,10 +599,10 @@ describe('pushRelease', () => {
     client.push.mockRejectedValue(new Error('network down'));
     const { itemId } = setupDirty();
 
-    const out = await A().pushRelease(selReleases(getState())[0].id);
+    const out = await A().pushRelease(selPlans(getState())[0].id);
 
     expect(out).toMatchObject({ ok: false, reason: 'error', message: 'network down' });
-    expect(selReleases(getState())[0].sync?.state).toBe('error');
+    expect(selPlans(getState())[0].sync?.state).toBe('error');
     // dirtyFields are left intact for retry.
     expect(getState().items.find((i) => i.id === itemId)?.dirtyFields).toEqual(['points']);
   });
@@ -677,13 +677,13 @@ describe('setAutoSync', () => {
   it('sets and clears the release auto-sync cadence', () => {
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: 't1', connector: { type: 'acme', config: {} } });
     A().setAutoSync(r.id, 30);
-    expect(selReleases(getState())[0].autoSyncMinutes).toBe(30);
+    expect(selPlans(getState())[0].autoSyncMinutes).toBe(30);
     A().setAutoSync(r.id, 0); // 0 turns it off
-    expect(selReleases(getState())[0].autoSyncMinutes).toBeNull();
+    expect(selPlans(getState())[0].autoSyncMinutes).toBeNull();
     A().setAutoSync(r.id, 60);
-    expect(selReleases(getState())[0].autoSyncMinutes).toBe(60);
+    expect(selPlans(getState())[0].autoSyncMinutes).toBe(60);
     A().setAutoSync(r.id, null);
-    expect(selReleases(getState())[0].autoSyncMinutes).toBeNull();
+    expect(selPlans(getState())[0].autoSyncMinutes).toBeNull();
   });
 });
 
@@ -796,7 +796,7 @@ describe('pushRelease (flush queued creates)', () => {
     const items = getState().items;
     expect(items).toHaveLength(1);
     expect(items[0].pendingCreate).toBe(true); // still queued for retry
-    expect(selReleases(getState())[0].sync?.state).toBe('error');
+    expect(selPlans(getState())[0].sync?.state).toBe('error');
   });
 });
 

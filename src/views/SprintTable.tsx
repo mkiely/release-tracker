@@ -203,7 +203,7 @@ export function SprintTable({
         title={
           <Breadcrumb
             crumbs={[
-              { label: 'Releases', icon: Icon.release, onClick: onHome },
+              { label: 'Teams', icon: Icon.team, onClick: onHome },
               { label: r.name, onClick: onBack },
               { label: sp.name, icon: Icon.sprint },
             ]}

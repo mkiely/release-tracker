@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seed } from './seed';
-import { selReleases } from '../store/selectors';
+import { selPlans } from '../store/selectors';
 import { SCHEMA_VERSION } from '../types';
 import { CANONICAL_BY_FIELD } from './connectorFields';
 
@@ -20,7 +20,7 @@ describe('seed', () => {
 
   it('seeds teams with plans, and items', () => {
     const state = seed();
-    const releases = selReleases(state);
+    const releases = selPlans(state);
     const { teams } = state;
     const { items } = state;
     expect(teams.length).toBeGreaterThan(0);
@@ -42,7 +42,7 @@ describe('seed', () => {
 
   it('seeds Nexus Beta 2 patch items on the nexus release', () => {
     const state = seed();
-    const releases = selReleases(state);
+    const releases = selPlans(state);
     const { items } = state;
     const nexus = releases.find((r) => r.id === 'team_integrations')!;
     const carriedStreamIds = new Set(nexus.workStreams.filter((w) => w.name === 'Beta 2 Carryover').map((w) => w.id));
@@ -56,7 +56,7 @@ describe('seed', () => {
   it('seeds a build catalog, and Nexus streams covering each deadline case', () => {
     const state = seed();
     const labels = new Set(state.builds.map((b) => b.label));
-    const nexus = selReleases(state).find((r) => r.id === 'team_integrations')!;
+    const nexus = selPlans(state).find((r) => r.id === 'team_integrations')!;
     const deadline = (name: string) => nexus.buildDeadlines?.[nexus.workStreams.find((w) => w.name === name)!.id];
     // Every declared target is in the catalog — nothing warns.
     for (const ws of nexus.workStreams) if (ws.targetBuild) expect(labels.has(ws.targetBuild)).toBe(true);
@@ -70,7 +70,7 @@ describe('seed', () => {
   });
 
   it('no stream in any demo carries the retired build field', () => {
-    for (const r of selReleases(seed())) for (const ws of r.workStreams) expect('build' in ws).toBe(false);
+    for (const r of selPlans(seed())) for (const ws of r.workStreams) expect('build' in ws).toBe(false);
   });
 
   it('all items with a non-null build belong to an expected build label', () => {
@@ -89,7 +89,7 @@ describe('seed', () => {
 
   it('the rich HTML showcase item is a local (editable) item with real formatting and valid sprint placement', () => {
     const state = seed();
-    const releases = selReleases(state);
+    const releases = selPlans(state);
     const { items } = state;
     const showcase = items.find((i) => i.subject === 'SSO login via identity provider')!;
     expect(showcase).toBeDefined();
@@ -106,7 +106,7 @@ describe('seed', () => {
 
   it('patch items are assigned to a valid sprint within their release', () => {
     const state = seed();
-    const releases = selReleases(state);
+    const releases = selPlans(state);
     const { items } = state;
     const patchItems = items.filter((i) => i.build !== null);
     for (const item of patchItems) {

@@ -1,7 +1,7 @@
-import { selReleases } from '../store/selectors';
+import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
-import { aConnectorRelease, aMember, aSprint, aStream, aTeam, anEvent, anItem } from '../test/factories';
-import type { Release, Team, WorkItem } from '../types';
+import { aConnectorPlan, aMember, aSprint, aStream, aTeam, anEvent, anItem } from '../test/factories';
+import type { Plan, Team, WorkItem } from '../types';
 import {
   SNAPSHOT_PARAM,
   SNAPSHOT_VERSION,
@@ -17,11 +17,10 @@ import { stampSprints } from '../store/migrate';
 
 const NOW = '2026-04-20'; // inside Sprint 1
 
-const release = (overrides: Partial<Release> = {}): Release =>
-  aConnectorRelease({
+const release = (overrides: Partial<Plan> = {}): Plan =>
+  aConnectorPlan({
     id: 'rel_atlas',
     name: 'Atlas 4.0',
-    teamId: 'team_atlas',
     externalId: null,
     workStreams: [
       aStream({ id: 'ws_pay', name: 'Payments', externalId: 'EPIC-1', engineersRequired: 2 }),
@@ -438,7 +437,7 @@ describe('buildSnapshotUrl', () => {
 // small numbers per stream instead of duplicating dates the payload already holds.
 describe('buildSnapshot — timeline segments', () => {
   // The two-sprint default can't express a gap, so the gap cases get their own.
-  const fourSprints = (): Release =>
+  const fourSprints = (): Plan =>
     release({
       sprints: [
         aSprint({ id: 'sp1', name: 'S1', startISO: '2026-04-13', endISO: '2026-04-26' }),
@@ -566,7 +565,7 @@ describe('history (v10)', () => {
 
   /** Readings for `sprintId`, taken as the stamp would (opening on its first day,
    *  closing on its last), from the given item sets. */
-  const observe = (r: Release, sprintId: string, open: WorkItem[], close: WorkItem[]): Release => ({
+  const observe = (r: Plan, sprintId: string, open: WorkItem[], close: WorkItem[]): Plan => ({
     ...r,
     sprints: r.sprints.map((sp) =>
       sp.id !== sprintId
@@ -650,8 +649,8 @@ describe('history (v10)', () => {
     // The budget the plan set before the payload shape was fixed: history must not push
     // a real release anywhere near the cap. Half of it leaves room for bigger releases.
     const s = stampSprints(seed());
-    for (const r of selReleases(s)) {
-      const res = await buildSnapshotUrl(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.teamId === r.id), 'https://x.example');
+    for (const r of selPlans(s)) {
+      const res = await buildSnapshotUrl(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === r.id), 'https://x.example');
       expect(res.ok && res.url.length < MAX_URL_LENGTH / 2, `${r.name}: ${res.ok ? res.url.length : 'too long'}`).toBe(true);
     }
   });

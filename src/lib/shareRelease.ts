@@ -17,7 +17,8 @@
 // first sync (applySync matches sprints by externalId; daysOff is app-owned and
 // survives). Events keep theirs for the same reason.
 
-import type { MemberOverride, Release, ReleaseConnector, Team } from '../types';
+import { planStartISO } from './plan';
+import type { MemberOverride, Plan, ReleaseConnector, Team } from '../types';
 import { MAX_URL_LENGTH, decodeJson, encodeJson } from './urlCodec';
 
 /** Fragment key carrying an encoded share payload. */
@@ -84,12 +85,12 @@ export interface SharePayload {
  * app-owned `nonContributing` flag so a manual override survives the recipient's
  * first sync. Omit it (or pass an unsynced team) and no member overrides travel.
  */
-export function buildSharePayload(release: Release, team?: Team): SharePayload | null {
+export function buildSharePayload(release: Plan, team?: Team): SharePayload | null {
   if (!release.connector) return null;
   return {
     v: SHARE_VERSION,
     name: release.name,
-    startISO: release.startISO,
+    startISO: planStartISO(release),
     connector: release.connector,
     events: release.events.map((e) => ({ label: e.label, dateISO: e.dateISO, externalId: e.externalId })),
     sprints: release.sprints.map((s) => ({
@@ -144,7 +145,7 @@ export type ShareLinkResult =
  * window.location.origin). Reports `too-long` when the result would exceed
  * {@link MAX_URL_LENGTH} rather than producing a link that may be truncated.
  */
-export async function buildShareUrl(release: Release, origin: string, team?: Team): Promise<ShareLinkResult> {
+export async function buildShareUrl(release: Plan, origin: string, team?: Team): Promise<ShareLinkResult> {
   const payload = buildSharePayload(release, team);
   if (!payload) return { ok: false, reason: 'not-connector' };
   const url = `${origin}/#${SHARE_PARAM}=${await encodeSharePayload(payload)}`;

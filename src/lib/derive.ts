@@ -4,7 +4,7 @@
 // dates read from the clock unless passed in. That's what makes the planning
 // maths testable, and it's why `today` is a parameter throughout.
 
-import { STATUSES, type PlanningState, type Release, type Sprint, type StatusSeg, type Roster, type WorkItem, type WorkStream } from '../types';
+import { STATUSES, type PlanningState, type Plan, type Sprint, type StatusSeg, type Roster, type WorkItem, type WorkStream } from '../types';
 import { between, dOf, todayISO, workdaysInRange } from './dates';
 
 /** Full capacity in person-days: contributing members × the sprint's actual business days. */
@@ -38,11 +38,11 @@ export const plannedVel = (team: Roster | undefined, sprint: Sprint): number =>
   sprint.plannedVelocity || sprintVel(team, sprint, sprint.daysOff);
 
 /** The sprint whose date range contains today, or null. */
-export const activeSprint = (release: Release): Sprint | null =>
+export const activeSprint = (release: Plan): Sprint | null =>
   release.sprints.find((s) => between(todayISO(), s.startISO, s.endISO)) || null;
 
 /** Release events that fall inside a sprint's range, sorted ascending. */
-export const eventsIn = (release: Release, sp: Sprint) =>
+export const eventsIn = (release: Plan, sp: Sprint) =>
   release.events
     .filter((e) => between(e.dateISO, sp.startISO, sp.endISO))
     .sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
@@ -79,7 +79,7 @@ export const parseFreezeChipId = (id: string): { kind: 'release' } | { kind: 'st
  *  date still gets a chip: the row then agrees with the header's "+N" count, and
  *  the two chips say different things — when the release freezes, and that this
  *  stream is pinned there rather than following it. */
-const streamFreezeChips = (release: Release, sp: Sprint): EventChip[] =>
+const streamFreezeChips = (release: Plan, sp: Sprint): EventChip[] =>
   release.workStreams
     .filter((ws) => ws.codeFreezeISO != null && between(ws.codeFreezeISO, sp.startISO, sp.endISO))
     .map((ws) => ({ id: `${STREAM_FREEZE_CHIP_PREFIX}${ws.id}`, label: `${ws.name} freeze`, dateISO: ws.codeFreezeISO!, critical: true }));
@@ -87,7 +87,7 @@ const streamFreezeChips = (release: Release, sp: Sprint): EventChip[] =>
 /** eventsIn, plus the synthesized freeze chips landing in this sprint: the release's
  *  effective freeze (see effectiveCodeFreeze) and every work-stream override. Without
  *  the latter a stream's own deadline was invisible outside its own screen. */
-export const sprintEventChips = (release: Release, sp: Sprint): EventChip[] => {
+export const sprintEventChips = (release: Plan, sp: Sprint): EventChip[] => {
   const chips: EventChip[] = [...eventsIn(release, sp), ...streamFreezeChips(release, sp)];
   const freeze = effectiveCodeFreeze(release);
   if (between(freeze, sp.startISO, sp.endISO)) {
@@ -99,7 +99,7 @@ export const sprintEventChips = (release: Release, sp: Sprint): EventChip[] => {
 /** The work streams overriding the release freeze with their own date, earliest
  *  first — the header readout's "+N" and the freeze editor's listing both need the
  *  names, not just the count. */
-export const freezeOverrides = (release: Release): Array<{ id: string; name: string; dateISO: string }> =>
+export const freezeOverrides = (release: Plan): Array<{ id: string; name: string; dateISO: string }> =>
   release.workStreams
     .filter((ws) => ws.codeFreezeISO != null)
     .map((ws) => ({ id: ws.id, name: ws.name, dateISO: ws.codeFreezeISO! }))
@@ -110,7 +110,7 @@ export const freezeOverrides = (release: Release): Array<{ id: string; name: str
  *  the work-stream views, which show one stream's own deadline rather than the
  *  release's events. `ws` is null for the Unassigned bucket. Returns null when the
  *  effective freeze doesn't fall inside this sprint's range. */
-export const streamCodeFreezeChip = (release: Release, sp: Sprint, ws: WorkStream | null): EventChip | null => {
+export const streamCodeFreezeChip = (release: Plan, sp: Sprint, ws: WorkStream | null): EventChip | null => {
   const freeze = effectiveStreamCodeFreeze(release, ws);
   if (!between(freeze, sp.startISO, sp.endISO)) return null;
   return { id: CODE_FREEZE_CHIP_ID, label: 'Code freeze', dateISO: freeze, critical: true };
@@ -210,26 +210,38 @@ export type HealthVerdict = 'on-track' | 'at-risk' | 'complete' | 'no-work' | 'u
 
 /** Effective code check-in deadline for the release: an explicit codeFreezeISO wins;
  *  otherwise it defaults to the last sprint's end (no artificial cutoff). */
-export const effectiveCodeFreeze = (release: Release): string =>
-  release.codeFreezeISO ?? release.sprints[release.sprints.length - 1]?.endISO ?? release.startISO;
+export const effectiveCodeFreeze = (release: Plan): string =>
+  release.codeFreezeISO ?? release.sprints[release.sprints.length - 1]?.endISO ?? todayISO();
 
 /** Effective code freeze for one work stream, down the deadline ladder
  *  (lib/buildDeadline.ts): its own override; else its target build's freeze (or the
  *  next build in the line, if it missed the target), as the plan view resolved it;
  *  else the plan-wide freeze. `ws` is null for the Unassigned bucket, which has no
  *  target and takes the plan-wide freeze. */
-export const effectiveStreamCodeFreeze = (release: Release, ws: WorkStream | null): string =>
+export const effectiveStreamCodeFreeze = (release: Plan, ws: WorkStream | null): string =>
   ws?.codeFreezeISO ?? (ws && release.buildDeadlines?.[ws.id]?.dateISO) ?? effectiveCodeFreeze(release);
 
 /** Where a stream's effective freeze comes from, in words: the rung of the ladder
  *  {@link effectiveStreamCodeFreeze} stopped on. For the readouts that print the
  *  date ("Dec 13 (build 264.3)"). */
-export function streamFreezeSource(release: Release, ws: WorkStream | null): string {
+export function streamFreezeSource(release: Plan, ws: WorkStream | null): string {
   if (ws?.codeFreezeISO != null) return 'stream override';
   const bd = ws ? release.buildDeadlines?.[ws.id] : undefined;
   if (bd) return bd.missed ? `missed ${bd.missed}, tracking ${bd.build}` : `build ${bd.build}`;
   return 'release default';
 }
+
+/** Every stream whose deadline differs from the plan-wide freeze — through an
+ *  override or its build — with where it comes from, earliest first. What the
+ *  freeze readout's "+N" counts and its tooltip lists. A stream whose build freezes
+ *  on the plan's own date adds nothing to read, so it isn't listed. */
+export const streamDeadlines = (plan: Plan): Array<{ id: string; name: string; dateISO: string; source: string }> => {
+  const planFreeze = effectiveCodeFreeze(plan);
+  return plan.workStreams
+    .map((ws) => ({ id: ws.id, name: ws.name, dateISO: effectiveStreamCodeFreeze(plan, ws), source: streamFreezeSource(plan, ws) }))
+    .filter((d) => d.dateISO !== planFreeze)
+    .sort((a, b) => (a.dateISO < b.dateISO ? -1 : a.dateISO > b.dateISO ? 1 : 0));
+};
 
 /** Fractional sprint-index x-position of a date across a release's sprints, for the
  *  burndown chart's freeze marker and burn boundary: `i` at the left edge of sprint i,
@@ -254,7 +266,7 @@ export const freezeSprintX = (sprints: Sprint[], dateISO: string): number => {
  *  active sprint is included; fully-past sprints are excluded — encoding the "past
  *  sprints are complete" domain rule. ISO date strings compare lexically. */
 export const remainingSprints = (
-  release: Release,
+  release: Plan,
   today: string = todayISO(),
   freezeISO: string = effectiveCodeFreeze(release),
 ): Sprint[] => release.sprints.filter((s) => s.endISO >= today && s.startISO <= freezeISO);
@@ -320,7 +332,7 @@ export interface ReleaseCapacity {
  *  assumed interchangeable; per-engineer velocity = team velocity ÷ contributing
  *  members. Future sprints use their own daysOff (0 unless set). */
 export const releaseCapacity = (
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   today: string = todayISO(),
   freezeISO: string = effectiveCodeFreeze(release),
@@ -338,7 +350,7 @@ export const releaseCapacity = (
  *  null → Unassigned (no override). The single source of the per-stream capacity window,
  *  shared by every forecast/runway consumer so a stream reads the same everywhere. */
 export const streamCapacityCtx = (
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   ws: WorkStream | null,
   baseCtx: ReleaseCapacity,
@@ -385,7 +397,7 @@ export interface ReleaseLedger {
  *  summing every sprint rather than only those still remaining. Takes no `today` —
  *  that is the entire point, and is why the figure is stable as the release runs. */
 export const releaseLedger = (
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   freezeISO: string = effectiveCodeFreeze(release),
 ): ReleaseLedger => {
@@ -802,7 +814,7 @@ export function reservationBalance(streams: ReservationInput[]): ReservationBala
 // against that sprint's planned velocity (capacity-adjusted team velocity).
 
 /** Sprints whose range has fully elapsed (endISO < today). ISO dates compare lexically. */
-export const elapsedSprints = (release: Release, today: string = todayISO()): Sprint[] =>
+export const elapsedSprints = (release: Plan, today: string = todayISO()): Sprint[] =>
   release.sprints.filter((s) => s.endISO < today);
 
 /**
@@ -853,7 +865,7 @@ export interface VelocityAttainment {
 /** Points delivered vs. planned across the release's elapsed sprints. `items` should
  *  be the release's work items. On-track means delivered ≥ 90% of planned. */
 export function velocityAttainment(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   today: string = todayISO(),
@@ -902,7 +914,7 @@ export interface VelocitySuggestion {
  * the very attainment history this suggestion is derived from. See docs/metrics.md.
  */
 export function velocitySuggestion(
-  release: Release,
+  release: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   window = 3,

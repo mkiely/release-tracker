@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { migrate as runMigrate, stampBlockedSince, stampSprintReadings, stampSprints } from './store';
 import type { PersistedState } from './migrate';
-import { selReleases } from './selectors';
+import { selPlans } from './selectors';
 import { SCHEMA_VERSION, type AppState, type LegacyAppState } from '../types';
 import { aRelease, aSprint, aState, aStream, aTeamOf, anItem } from '../test/factories';
 
@@ -841,7 +841,7 @@ describe('stampSprintReadings', () => {
   // sp1 runs 13–26 Apr, sp2 27 Apr – 10 May (the release factory's defaults).
   const state = (over: Parameters<typeof aState>[0] = {}): AppState =>
     aState({ teams: [aTeamOf(3, 30)], releases: [aRelease()], items: [anItem({ id: 'a', sprintId: 'sp1' })], ...over });
-  const sprint = (s: AppState, idx = 0) => selReleases(s)[0].sprints[idx];
+  const sprint = (s: AppState, idx = 0) => selPlans(s)[0].sprints[idx];
   const withStatus = (s: AppState, status: 'In Progress' | 'Complete'): AppState => ({
     ...s,
     items: s.items.map((i) => ({ ...i, status })),
@@ -917,7 +917,7 @@ describe('stampSprintReadings', () => {
     });
     const out = stampSprintReadings(s, '2026-04-15');
     expect(sprint(out).opening?.items.map((i) => i.id)).toEqual(['a']);
-    expect(selReleases(out)[1].sprints[0].opening).toMatchObject({ contributingCount: 5, items: [{ id: 'x' }] });
+    expect(selPlans(out)[1].sprints[0].opening).toMatchObject({ contributingCount: 5, items: [{ id: 'x' }] });
   });
 });
 
@@ -925,8 +925,8 @@ describe('stampSprints', () => {
   it('stamps the velocity baseline and the readings in one pass', () => {
     const s = aState({ teams: [aTeamOf(3, 30)], items: [anItem({ sprintId: 'sp1' })] });
     const out = stampSprints(s, '2026-04-15');
-    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBe(30);
-    expect(selReleases(out)[0].sprints[0].opening).not.toBeNull();
+    expect(selPlans(out)[0].sprints[0].plannedVelocity).toBe(30);
+    expect(selPlans(out)[0].sprints[0].opening).not.toBeNull();
   });
 });
 

@@ -24,7 +24,7 @@ import { dOf, todayISO, uid } from '../lib/dates';
 import { sprintVel } from '../lib/derive';
 import { buildSprintReading, isUnderway, sameReading } from '../lib/sprintReadings';
 import { blockedSinceFromReadings } from '../lib/sprintHistory';
-import { planOf } from '../lib/plan';
+import { planOf, planOfRelease } from '../lib/plan';
 
 /**
  * Read a field an older schema version carried but the current type no longer
@@ -528,7 +528,7 @@ function migrateLegacy(persisted: PersistedState): AppState | null {
       version: 33,
       items: s.items.map((i) => {
         const r = releaseOf.get(i.releaseId);
-        return { ...i, blockedSinceISO: i.status === 'Blocked' && r ? blockedSinceFromReadings(r, i.id) : null };
+        return { ...i, blockedSinceISO: i.status === 'Blocked' && r ? blockedSinceFromReadings(planOfRelease(r), i.id) : null };
       }),
     };
   }
