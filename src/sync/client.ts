@@ -3,7 +3,7 @@
 // transport can be slotted in without touching app code.
 
 import type { ConnectorType, ReleaseConnector } from '../types';
-import type { ConnectorItemType, ConnectorMeta, CreateItemRequest, MappedItem, MappedRelease, PushItemChange, PushResult, ValidateResult } from '@release-tracker/sync-contract';
+import type { ConnectorItemType, ConnectorMeta, CreateItemRequest, MappedItem, MappedRelease, PushItemChange, PushResult, TeamSyncPayload, ValidateResult } from '@release-tracker/sync-contract';
 
 // Wire types come from the app-owned Sync Contract; re-export so app code can keep
 // importing them from the client module.
@@ -28,7 +28,13 @@ export interface SyncClient {
   listConnectors(): Promise<ConnectorMeta[]>;
   /** POST /connectors/{type}/validate — check config/creds before saving. */
   validate(type: ConnectorType, config: Record<string, string>): Promise<ValidateResult>;
-  /** POST /releases/sync — fetch + map external data for this release. */
+  /** POST /teams/sync — fetch the team's sprints, streams and items plus the org's
+   *  build catalog. The team is identified by routing params already in
+   *  `connector.config`. Only call when {@link supportsTeamSync} holds for this
+   *  connector's meta; services that predate contract 0.23.0 have no such route. */
+  syncTeam(connector: ReleaseConnector): Promise<TeamSyncPayload>;
+  /** POST /releases/sync — fetch + map external data for this release.
+   *  @deprecated since contract 0.23.0 — use {@link syncTeam}. */
   sync(connector: ReleaseConnector): Promise<MappedRelease>;
   /** POST /releases/push — write locally-dirty writeable fields back to the external system. */
   push(connector: ReleaseConnector, changes: PushItemChange[]): Promise<PushResult>;
@@ -62,6 +68,13 @@ export class HttpSyncClient implements SyncClient {
     return this.json<ValidateResult>(`/connectors/${type}/validate`, {
       method: 'POST',
       body: JSON.stringify({ config }),
+    });
+  }
+
+  syncTeam(connector: ReleaseConnector): Promise<TeamSyncPayload> {
+    return this.json<TeamSyncPayload>('/teams/sync', {
+      method: 'POST',
+      body: JSON.stringify({ connector }),
     });
   }
 
@@ -122,4 +135,12 @@ export function getConnectors(): Promise<ConnectorMeta[]> {
 /** The item types that have at least one creatable field; empty when creation is disabled. */
 export function connectorCreateTypes(meta: ConnectorMeta | undefined): ConnectorItemType[] {
   return (meta?.itemTypes ?? []).filter((t) => t.fields.some((f) => f.creatable));
+}
+
+/** Whether this connector implements the team-scoped pull (contract 0.23.0+).
+ *  Absent meta or an absent flag means no: a service that predates the route would
+ *  404, so the app must fall back to the deprecated release-scoped sync rather than
+ *  optimistically probing. */
+export function supportsTeamSync(meta: ConnectorMeta | undefined): boolean {
+  return meta?.teamSync === true;
 }

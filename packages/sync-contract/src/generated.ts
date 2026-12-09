@@ -38,6 +38,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch + map every entity for one team, plus the org's build catalog.
+         * @description The team-scoped pull. The team is identified by routing params in `connector.config` (e.g. a team or board id) — the same place every other connector routing parameter lives, so no separate identifier is needed here.
+         *
+         *     Returns the team's sprints, work streams and work items in one payload, alongside the ORGANIZATION-level build catalog those entities reference. The app does not ask for a release and the service must not slice by one — not by release, not by build, not by date window. Send every work stream the team owns, complete ones included: the app decides what is current, and a stream whose target build has passed is still the team's work until it is done.
+         *
+         *     Only valid when the connector advertises `teamSync: true`.
+         */
+        post: operations["syncTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/releases/sync": {
         parameters: {
             query?: never;
@@ -47,7 +71,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Fetch + map external data for a release into the app's schema. */
+        /**
+         * Fetch + map external data for a release into the app's schema.
+         * @deprecated
+         * @description DEPRECATED in 0.23.0 — superseded by `POST /teams/sync`. Retained so services that have not yet implemented the team-scoped pull keep working. Removed once every connector reports `teamSync: true`.
+         */
         post: operations["syncRelease"];
         delete?: never;
         options?: never;
@@ -163,7 +191,18 @@ export interface components {
                 name: string;
                 /** @description Absolute URL to this work stream (epic) in the external system, opened in a new tab so users can jump from the app to the source of truth. The connector owns URL construction. Null or omitted when the backend exposes no addressable page for the stream. Mirrors the item-level `url`. */
                 url?: string | null;
-                /** @description Build/release label this work stream belongs to, when it differs from the release being synced (e.g. "Orion 1.5") — i.e. the stream was carried in from a prior release rather than planned for this one. Null (or omitted) for streams native to the current release. Mirrors the item-level `build` field; lets the app hide carried-in streams. */
+                /**
+                 * @description Label of the build this stream is AIMING AT — the plan, and the source of the stream's deadline (that build's freezeISO). Must match a MappedBuild.fields.label in the same payload.
+                 *
+                 *     A stream may target a patch on an older build line still in production, to reach users sooner. The target is a plan, not a container: when the target build freezes with the stream still open, the stream stays on the team's plan and the app reports the miss, then forecasts against the next dated build in the same line (label prefix). Null or omitted when the stream has no declared target; the app then gives it no build deadline.
+                 *
+                 *     Distinct from the item-level `build`, which is where work ACTUALLY landed. The two diverging is meaningful — it is how a slipped patch surfaces without anyone updating the plan — so the app keeps both and derives neither.
+                 */
+                targetBuild?: string | null;
+                /**
+                 * @deprecated
+                 * @description DEPRECATED in 0.23.0 — use `targetBuild`. Meant provenance ("carried in from a prior release") in the release-scoped model, which has no meaning in a team-scoped payload: with no release boundary, nothing is carried. Still read by `/releases/sync` consumers; ignored on `/teams/sync`.
+                 */
                 build?: string | null;
             };
         };
@@ -175,6 +214,22 @@ export interface components {
                 startISO: string;
                 /** @description YYYY-MM-DD */
                 endISO: string;
+            };
+        };
+        /**
+         * @description One build in the ORGANIZATION's build catalog — a labelled, dated check-in deadline that work streams and items reference. Org-level, not team-level and not release-level: the same catalog is shared by every team.
+         *
+         *     The SERVICE owns each build's freeze date; the app never edits it (a single work stream may override its own deadline app-side, which leaves the build untouched). The app groups builds into lines by label prefix ("100", "100.1", "100.2" → line 100), so the service must not send a line or codeline dimension of its own.
+         */
+        MappedBuild: {
+            externalId: string;
+            fields: {
+                /** @description The build identifier as users know it, e.g. "100" or "100.4". The prefix before the first separator names its line. */
+                label: string;
+                /** @description YYYY-MM-DD. When check-ins for this build are due. Null or omitted when the backend has not dated it yet — a stream targeting it then has no build deadline until the date arrives on a later sync. */
+                freezeISO?: string | null;
+                /** @description True once this build can no longer receive check-ins. Lets the app warn that a stream targeting it has lost its window. Omit when unknown — the app treats absence as "still open", never as retired. */
+                retired?: boolean;
             };
         };
         MappedMember: {
@@ -248,6 +303,20 @@ export interface components {
             workStreams: components["schemas"]["MappedWorkStream"][];
             sprints: components["schemas"]["MappedSprint"][];
             items: components["schemas"]["MappedItem"][];
+        };
+        /** @description The sync payload for one team. Normalized, keyed by externalId. The team-scoped counterpart to MappedRelease — same entity shapes, no release dimension, plus the org-level build catalog. */
+        TeamSyncPayload: {
+            /** @description The team and its roster. Required here (unlike MappedRelease, where it is optional) — the team is what was asked for, so a payload without one is a failed lookup, not an empty result. */
+            team: components["schemas"]["MappedTeam"];
+            /** @description The ORGANIZATION's build catalog, not just the builds this team touched. Sending only referenced builds would leave the app unable to date a stream targeting a build no item has reached yet — the forward-looking case the catalog exists to serve. */
+            builds: components["schemas"]["MappedBuild"][];
+            workStreams: components["schemas"]["MappedWorkStream"][];
+            /** @description The team's sprint calendar, whole and continuous — not sliced to a release window. The app treats it as one continuing calendar and keeps ended sprints as history, so past sprints must keep being sent. */
+            sprints: components["schemas"]["MappedSprint"][];
+            items: components["schemas"]["MappedItem"][];
+        };
+        TeamSyncRequest: {
+            connector: components["schemas"]["ReleaseConnector"];
         };
         ConnectorConfigField: {
             key: string;
@@ -338,6 +407,8 @@ export interface components {
             /** @description e.g. 'Acme' */
             label: string;
             configFields: components["schemas"]["ConnectorConfigField"][];
+            /** @description True when the service implements `POST /teams/sync`. The app prefers the team-scoped pull whenever this is set and falls back to the deprecated `POST /releases/sync` otherwise. Absent or false means release-scoped only. */
+            teamSync?: boolean;
             /** @description The connector's work-item type catalog. Absent or empty means no item types are exposed: nothing is creatable (the app hides "New work item") and nothing is writeable. */
             itemTypes?: components["schemas"]["ConnectorItemType"][];
             /** @description The connector's status vocabulary: every native workflow state it can emit, each mapped to a canonical category. Drives the app's status edit options (when an item type declares a writeable status field) and validates pushed statusId values. Absent or empty means the backend uses the canonical five directly and items carry no statusNative. */
@@ -517,6 +588,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidateResult"];
+                };
+            };
+        };
+    };
+    syncTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description The team's mapped data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSyncPayload"];
                 };
             };
         };
