@@ -12,7 +12,7 @@
 //  - selections store *group keys* (see prefixGroup), never raw values;
 //  - a facet in SINGLE_SELECT_FACETS holds at most one selection.
 
-import type { ReleaseCatalog, Status, Team, WorkItem, WorkStream } from '../types';
+import type { ReleaseCatalog, Status, Roster, WorkItem, WorkStream } from '../types';
 import type { FieldSpec } from '../sync/schema';
 import { STATUSES } from '../types';
 import { isAttributeField } from './connectorFields';
@@ -186,7 +186,7 @@ export function typeFacet(): FacetDef<WorkItem> {
 
 /** Assignee — team members with at least one observed assignment; an active
  *  selection excludes unassigned items. */
-export function memberFacet(team: Team | undefined): FacetDef<WorkItem> {
+export function memberFacet(team: Roster | undefined): FacetDef<WorkItem> {
   return {
     key: 'member',
     label: 'Assignee',

@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { migrate, stampBlockedSince, stampSprintReadings, stampSprints } from './store';
-import { SCHEMA_VERSION, type AppState } from '../types';
+import { migrate as runMigrate, stampBlockedSince, stampSprintReadings, stampSprints } from './store';
+import type { PersistedState } from './migrate';
+import { selReleases } from './selectors';
+import { SCHEMA_VERSION, type AppState, type LegacyAppState } from '../types';
 import { aRelease, aSprint, aState, aTeamOf, anItem } from '../test/factories';
+
+/** Every step up to v33 ends with the data parked for the seed choice (v34), and
+ *  these tests are about what each step left — so they read the parked v33 shape:
+ *  rosters, releases and release-scoped items, at the current version. */
+const migrate = (persisted: PersistedState): LegacyAppState | null => {
+  const s = runMigrate(persisted);
+  if (!s) return null;
+  if (!s.awaitingSeed) throw new Error('expected the migration to park its data for the seed choice');
+  return { version: s.version, meta: s.meta, ...s.awaitingSeed };
+};
 
 /** Read a field the current types no longer declare — for asserting a migration
  *  actually dropped it, rather than merely stopping reading it. */
@@ -770,14 +782,25 @@ describe('migrate — v28 → current', () => {
 
 describe('migrate — edge cases', () => {
   it('returns null for an unknown schema version', () => {
-    const unknown = { version: 999, teams: [], releases: [], items: [], meta: { lastSyncISO: null } };
-    expect(migrate(unknown)).toBeNull();
+    const unknown = { version: 999, teams: [], items: [], builds: [], meta: { lastSyncISO: null } };
+    expect(runMigrate(unknown)).toBeNull();
   });
 
   it('returns the state unchanged for the current version', () => {
-    const current = { version: SCHEMA_VERSION, teams: [], releases: [], items: [], meta: { lastSyncISO: null } };
-    const result = migrate(current);
-    expect(result).toEqual(current);
+    const current = { version: SCHEMA_VERSION, teams: [], items: [], builds: [], meta: { lastSyncISO: null } };
+    expect(runMigrate(current)).toBe(current);
+  });
+
+  it('parks a v33 store for the seed choice rather than guessing one', () => {
+    const v33 = { version: 33, teams: [], releases: [], items: [], meta: { lastSyncISO: '2026-11-01' } };
+    expect(runMigrate(v33)).toEqual({
+      version: SCHEMA_VERSION,
+      teams: [],
+      items: [],
+      builds: [],
+      meta: { lastSyncISO: '2026-11-01' },
+      awaitingSeed: { teams: [], releases: [], items: [] },
+    });
   });
 });
 
@@ -819,9 +842,9 @@ describe('migrate v31 → v32 (sprint readings)', () => {
 
 describe('stampSprintReadings', () => {
   // sp1 runs 13–26 Apr, sp2 27 Apr – 10 May (the release factory's defaults).
-  const state = (over: Partial<AppState> = {}): AppState =>
+  const state = (over: Parameters<typeof aState>[0] = {}): AppState =>
     aState({ teams: [aTeamOf(3, 30)], releases: [aRelease()], items: [anItem({ id: 'a', sprintId: 'sp1' })], ...over });
-  const sprint = (s: AppState, idx = 0) => s.releases[0].sprints[idx];
+  const sprint = (s: AppState, idx = 0) => selReleases(s)[0].sprints[idx];
   const withStatus = (s: AppState, status: 'In Progress' | 'Complete'): AppState => ({
     ...s,
     items: s.items.map((i) => ({ ...i, status })),
@@ -893,11 +916,11 @@ describe('stampSprintReadings', () => {
     const s = state({
       teams: [aTeamOf(3, 30), { ...aTeamOf(5, 50), id: 'team_2' }],
       releases: [aRelease(), other],
-      items: [anItem({ id: 'a', sprintId: 'sp1' }), anItem({ id: 'x', releaseId: 'rel_2', sprintId: 'spX' })],
+      items: [anItem({ id: 'a', sprintId: 'sp1' }), anItem({ id: 'x', teamId: 'rel_2', sprintId: 'spX' })],
     });
     const out = stampSprintReadings(s, '2026-04-15');
     expect(sprint(out).opening?.items.map((i) => i.id)).toEqual(['a']);
-    expect(out.releases[1].sprints[0].opening).toMatchObject({ contributingCount: 5, items: [{ id: 'x' }] });
+    expect(selReleases(out)[1].sprints[0].opening).toMatchObject({ contributingCount: 5, items: [{ id: 'x' }] });
   });
 });
 
@@ -905,8 +928,8 @@ describe('stampSprints', () => {
   it('stamps the velocity baseline and the readings in one pass', () => {
     const s = aState({ teams: [aTeamOf(3, 30)], items: [anItem({ sprintId: 'sp1' })] });
     const out = stampSprints(s, '2026-04-15');
-    expect(out.releases[0].sprints[0].plannedVelocity).toBe(30);
-    expect(out.releases[0].sprints[0].opening).not.toBeNull();
+    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBe(30);
+    expect(selReleases(out)[0].sprints[0].opening).not.toBeNull();
   });
 });
 

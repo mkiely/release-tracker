@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { getActions, useStore } from '../store/store';
+import { hasPlan } from '../lib/plan';
 import { useApp } from '../app-context';
 import type { Team } from '../types';
 
@@ -29,7 +30,11 @@ export function useTeamsView(): TeamsViewProps {
       openModal({
         type: 'confirm',
         title: 'Delete team',
-        body: `Delete "${t.name}"? This cannot be undone.`,
+        // The team owns its plan, so the plan and its work items go too.
+        body:
+          st.teams.some((x) => x.id === t.id && hasPlan(x))
+            ? `Delete "${t.name}"? Its plan — sprints, work streams and every work item — is deleted with it. This cannot be undone.`
+            : `Delete "${t.name}"? This cannot be undone.`,
         confirmLabel: 'Delete team',
         onConfirm: () => getActions().deleteTeam(t.id),
       }),

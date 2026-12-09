@@ -56,7 +56,7 @@ export function useSummaryLink(release: Release, visibleStreamIds?: ReadonlySet<
   const team = selTeam(st, release.teamId);
 
   return async () => {
-    const items = st.items.filter((i) => i.releaseId === release.id);
+    const items = st.items.filter((i) => i.teamId === release.id);
     const label = release.connector ? connectorLabel(release.connector.type) : null;
     // Deliberately NOT awaited here: building the snapshot deflates it, and awaiting
     // that before touching the clipboard spends the click's user activation, which is

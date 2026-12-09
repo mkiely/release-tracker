@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { scopeLabel, scopeOptionLabel, scopeStreamCount, scopeStreamIds } from './exportScope';
 import { releaseToTSV } from './exportRelease';
 import { buildSnapshot } from './releaseSnapshot';
-import { aRelease, aSprint, aStream, anItem } from '../test/factories';
+import { aState, aRelease, aSprint, aStream, anItem } from '../test/factories';
 import type { Release, WorkItem, WorkStream } from '../types';
 
 /** Minimal streams: `build === null` is native to this release, anything else is
@@ -112,8 +112,8 @@ describe('the TSV export and the summary snapshot agree', () => {
       sprints,
     });
   const items: WorkItem[] = [
-    anItem({ id: 'i1', releaseId: 'rel', workStreamId: 'ws1', sprintId: 'sp1', points: 3 }),
-    anItem({ id: 'i2', releaseId: 'rel', workStreamId: 'ws2', sprintId: 'sp1', points: 90 }),
+    anItem({ id: 'i1', teamId: 'rel', workStreamId: 'ws1', sprintId: 'sp1', points: 3 }),
+    anItem({ id: 'i2', teamId: 'rel', workStreamId: 'ws2', sprintId: 'sp1', points: 90 }),
   ];
 
   it('report the same planned points for a sprint when a stream is muted', () => {
@@ -121,7 +121,7 @@ describe('the TSV export and the summary snapshot agree', () => {
     const scoped = scopeStreamIds('all-builds', r.workStreams, undefined);
 
     const tsv = releaseToTSV(
-      { version: 1, teams: [], releases: [r], items, meta: { lastSyncISO: null } },
+      aState({ teams: [], releases: [r], items }),
       'rel',
       scoped,
     );

@@ -190,7 +190,7 @@ export function useReleaseView(): ReleaseViewProps | null {
   if (!r) return null;
 
   const team = selTeam(st, r.teamId);
-  const items = st.items.filter((i) => i.releaseId === r.id);
+  const items = st.items.filter((i) => i.teamId === r.id);
   const active = activeSprint(r);
   const unassigned = selUnassignedItems(st, r.id);
   const last = r.sprints.length ? r.sprints[r.sprints.length - 1] : null;

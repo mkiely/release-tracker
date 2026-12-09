@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { releaseToTSV } from './exportRelease';
 import { scopeStreamIds } from './exportScope';
-import { aRelease, aSprint, aStream, anItem } from '../test/factories';
+import { aState, aRelease, aSprint, aStream, anItem } from '../test/factories';
 import type { AppState, Release, WorkItem } from '../types';
 
 // Sprint 1: Apr 13 – Apr 26, Sprint 2: Apr 27 – May 10 (contiguous 14-day ranges).
@@ -24,15 +24,9 @@ const release = (): Release =>
   });
 
 const item = (over: Partial<WorkItem>): WorkItem =>
-  anItem({ releaseId: 'rel', key: 'ORN-100', subject: 'Item', points: 1, ...over });
+  anItem({ teamId: 'rel', key: 'ORN-100', subject: 'Item', points: 1, ...over });
 
-const state = (items: WorkItem[]): AppState => ({
-  version: 1,
-  teams: [],
-  releases: [release()],
-  items,
-  meta: { lastSyncISO: null },
-});
+const state = (items: WorkItem[]): AppState => aState({ teams: [], releases: [release()], items });
 
 // Split raw TSV into rows then columns, honouring RFC 4180 double-quoted fields
 // (which may contain embedded newlines). This mirrors how Google Sheets parses
@@ -84,7 +78,7 @@ describe('releaseToTSV', () => {
       { id: 'ev1', label: 'Code freeze', dateISO: r.sprints[0].startISO, externalId: null },
       { id: 'ev2', label: 'Release', dateISO: r.sprints[1].endISO, externalId: null },
     ];
-    const st: AppState = { version: 1, teams: [], releases: [r], items: [], meta: { lastSyncISO: null } };
+    const st: AppState = aState({ teams: [], releases: [r], items: [] });
     const rows = parseRows(releaseToTSV(st, 'rel'));
     expect(rows[1]).toEqual(['Dates', 'Apr 13 – Apr 26', 'Apr 27 – May 10']);
     expect(rows[2]).toEqual(['Days off', '3', '0']);
@@ -95,13 +89,11 @@ describe('releaseToTSV', () => {
     const r = release();
     const team = { id: 't', name: 'Core', velocity: 20, members: [{ id: 'm1', name: 'Alice', externalId: null, nonContributing: false }], externalId: null };
     r.sprints[0].daysOff = 0;
-    const st: AppState = {
-      version: 1,
+    const st: AppState = aState({
       teams: [team],
       releases: [r],
       items: [item({ workStreamId: 'ws1', sprintId: 'sp1', points: 3 }), item({ workStreamId: 'ws1', sprintId: 'sp2', points: 5 })],
-      meta: { lastSyncISO: null },
-    };
+    });
     const rows = parseRows(releaseToTSV(st, 'rel'));
     expect(rows[4][0]).toBe('Capacity');
     expect(rows[4][1]).toBe('20');
@@ -117,16 +109,14 @@ describe('releaseToTSV', () => {
     // to the sprint totals, which is the figure a planner actually reads.
     const r = release();
     r.workStreams[1] = aStream({ id: 'ws2', name: 'Auth', muted: true });
-    const st: AppState = {
-      version: 1,
+    const st: AppState = aState({
       teams: [],
       releases: [r],
       items: [
         item({ id: 'i1', workStreamId: 'ws1', sprintId: 'sp1', points: 3 }),
         item({ id: 'i2', workStreamId: 'ws2', sprintId: 'sp1', points: 90 }),
-      ],
-      meta: { lastSyncISO: null },
-    };
+      ]
+    });
     const tsv = releaseToTSV(st, 'rel', scopeStreamIds('all-builds', r.workStreams, undefined));
     const rows = parseRows(tsv);
     expect(rows[5][0]).toBe('Planned');
@@ -162,9 +152,9 @@ describe('releaseToTSV', () => {
 
   it('freeze line inherits the release freeze, and flags a per-stream override', () => {
     const s = state([item({ workStreamId: 'ws1' }), item({ workStreamId: 'ws2' })]);
-    const rel = s.releases[0];
-    rel.codeFreezeISO = '2026-04-20'; // release-wide freeze
-    rel.workStreams.find((w) => w.id === 'ws2')!.codeFreezeISO = '2026-04-15'; // Auth overrides earlier
+    const team = s.teams[0];
+    team.codeFreezeISO = '2026-04-20'; // release-wide freeze
+    team.workStreams.find((w) => w.id === 'ws2')!.codeFreezeISO = '2026-04-15'; // Auth overrides earlier
 
     // Only the per-stream header lines use the "Code freeze: <date>" form (the Events
     // row uses "Code freeze (<date>)"), so filter on the colon.
@@ -225,16 +215,14 @@ describe('releaseToTSV', () => {
   });
 
   it('visibleStreamIds drops filtered-out streams, and their items', () => {
-    const st: AppState = {
-      version: 1,
+    const st: AppState = aState({
       teams: [],
       releases: [release()],
       items: [
         item({ workStreamId: 'ws1', key: 'ORN-100', subject: 'Native' }),
         item({ workStreamId: 'ws2', key: 'ORN-200', subject: 'Carried in' }),
-      ],
-      meta: { lastSyncISO: null },
-    };
+      ]
+    });
     const rows = parseRows(releaseToTSV(st, 'rel', new Set(['ws1'])));
     // Only the visible stream's section is present.
     expect(rows).toHaveLength(BODY + 2);
@@ -244,19 +232,17 @@ describe('releaseToTSV', () => {
   });
 
   it('visibleStreamIds keeps the streamless bucket even though it is not a stream', () => {
-    const st: AppState = {
-      version: 1,
+    const st: AppState = aState({
       teams: [],
       releases: [release()],
       items: [item({ workStreamId: null, key: 'ORN-300', subject: 'Loose' })],
-      meta: { lastSyncISO: null },
-    };
+    });
     const rows = parseRows(releaseToTSV(st, 'rel', new Set(['ws1'])));
     expect(tsvHasStream(rows, 'No stream')).toBe(true);
   });
 
   it('without visibleStreamIds, every stream is exported (default behaviour unchanged)', () => {
-    const st: AppState = { version: 1, teams: [], releases: [release()], items: [], meta: { lastSyncISO: null } };
+    const st: AppState = aState({ teams: [], releases: [release()], items: [] });
     const rows = parseRows(releaseToTSV(st, 'rel'));
     expect(tsvHasStream(rows, 'Auth')).toBe(true);
     expect(tsvHasStream(rows, 'Payments')).toBe(true);
@@ -276,16 +262,14 @@ describe('releaseToTSV', () => {
       aSprint({ id: 'sp2', name: 'Sprint 2', startISO: '2027-04-27', endISO: '2027-05-10' }),
     ];
     r.workStreams = r.workStreams.map((ws) => ({ ...ws, engineersRequired: 2 }));
-    const st: AppState = {
-      version: 1,
+    const st: AppState = aState({
       teams: [{ id: 't', name: 'Core', velocity: 20, members: [{ id: 'm1', name: 'Alice', externalId: null, nonContributing: false }], externalId: null }],
       releases: [r],
       items: [
         item({ workStreamId: 'ws1', key: 'ORN-100', subject: 'A', points: 100 }),
         item({ workStreamId: 'ws2', key: 'ORN-200', subject: 'B', points: 100 }),
-      ],
-      meta: { lastSyncISO: null },
-    };
+      ]
+    });
     const all = releaseToTSV(st, 'rel');
     const filtered = releaseToTSV(st, 'rel', new Set(['ws1']));
     expect(tsvHasStream(parseRows(filtered), 'Auth')).toBe(false);

@@ -18,9 +18,11 @@
 
 import type {
   AppState,
+  LegacyWorkItem,
   Member,
   Release,
   ReleaseCatalog,
+  Roster,
   ReleaseConnector,
   ReleaseEvent,
   Sprint,
@@ -45,7 +47,9 @@ export function aMember(over: Partial<Member> = {}): Member {
   };
 }
 
-export function aTeam(over: Partial<Team> = {}): Team {
+/** A roster: the team's people and velocity, with no plan. What the derivations
+ *  take, and the shape a pre-v34 team had. */
+export function aRoster(over: Partial<Roster> = {}): Roster {
   return {
     id: 'team_1',
     name: 'Team',
@@ -56,10 +60,33 @@ export function aTeam(over: Partial<Team> = {}): Team {
   };
 }
 
+/** A team with the plan of {@link aRelease}: two sprints and one work stream, no
+ *  connector. Its plan view (`planOf`) is that release with the team's id. */
+export function aTeam(over: Partial<Team> = {}): Team {
+  const r = aRelease();
+  return {
+    ...aRoster(),
+    workStreams: r.workStreams,
+    events: r.events,
+    sprints: r.sprints,
+    codeFreezeISO: null,
+    connector: null,
+    sync: null,
+    sprintLengthDays: 14,
+    catalog: null,
+    ...over,
+  };
+}
+
+/** The same team bound to a connector — the shape sync, push and share tests need. */
+export function aConnectorTeam(over: Partial<Team> = {}): Team {
+  return aTeam({ connector: { type: 'acme', config: {} }, ...over });
+}
+
 /** A team of `contributing` capacity-bearing members plus, optionally, some who
  *  don't count toward capacity (EMs, PMs). The shape most capacity maths needs. */
-export function aTeamOf(contributing: number, velocity: number, nonContributing = 0): Team {
-  return aTeam({
+export function aTeamOf(contributing: number, velocity: number, nonContributing = 0): Roster {
+  return aRoster({
     velocity,
     members: [
       ...Array.from({ length: contributing }, (_, i) => aMember({ id: `c${i}`, name: `C${i}` })),
@@ -78,6 +105,7 @@ export function aStream(over: Partial<WorkStream> = {}): WorkStream {
     engineersRequired: null,
     planningState: 'open',
     muted: false,
+    targetBuild: null,
     build: null,
     externalUrl: null,
     attributes: {},
@@ -116,10 +144,11 @@ export function aCatalog(over: Partial<ReleaseCatalog> = {}): ReleaseCatalog {
   return { itemTypes: [], statuses: [], workStreamFields: [], ...over };
 }
 
-/** A Local release (no connector) with two sprints and one work stream. */
+/** A plan view (no connector) with two sprints and one work stream. Its id is the
+ *  team's, as `planOf` makes it. Pass an `id` for a pre-v34 release literal. */
 export function aRelease(over: Partial<Release> = {}): Release {
   return {
-    id: 'rel_1',
+    id: 'team_1',
     name: 'Orion 2.0',
     startISO: '2026-04-13',
     teamId: 'team_1',
@@ -149,7 +178,7 @@ export function aConnectorRelease(over: Partial<Release> = {}): Release {
 export function anItem(over: Partial<WorkItem> = {}): WorkItem {
   return {
     id: nextId('it'),
-    releaseId: 'rel_1',
+    teamId: 'team_1',
     workStreamId: 'ws1',
     sprintId: 'sp1',
     key: 'K-1',
@@ -190,14 +219,74 @@ export function aSyncedItem(over: Partial<WorkItem> = {}): WorkItem {
   return { ...base, syncedValues: { points: base.points, sprint: base.sprintId } };
 }
 
-/** A whole store snapshot at the current schema version. */
-export function aState(over: Partial<AppState> = {}): AppState {
+/** A pre-v34 item, which belonged to a release rather than a team. For migration
+ *  and seed-choice tests. */
+export function aLegacyItem(over: Partial<LegacyWorkItem> = {}): LegacyWorkItem {
+  const { teamId: _teamId, ...rest } = anItem();
+  return { ...rest, releaseId: 'rel_1', ...over };
+}
+
+/** A team per release: the release's plan on the roster it named (or the first
+ *  roster given), under the RELEASE's id, so items written against a release id
+ *  still find their plan. Lets a test state a plan the way it reads — as a
+ *  release — while the store holds teams. Two releases on one roster become two
+ *  teams sharing that roster's people. */
+export function teamsFromReleases(releases: readonly Release[], rosters: readonly Roster[] = [aRoster()]): Team[] {
+  return releases.map((r) => {
+    // No rosters at all states a release with no team: a nameless, empty roster.
+    const roster = rosters.find((t) => t.id === r.teamId) ?? rosters[0] ?? aRoster({ name: '', velocity: 0, members: [] });
+    return {
+      id: r.id,
+      name: roster.name,
+      velocity: roster.velocity,
+      externalId: roster.externalId,
+      members: roster.members,
+      workStreams: r.workStreams,
+      events: r.events,
+      sprints: r.sprints,
+      codeFreezeISO: r.codeFreezeISO,
+      connector: r.connector,
+      sync: r.sync,
+      autoSyncMinutes: r.autoSyncMinutes,
+      sprintLengthDays: r.sprintLengthDays,
+      catalog: r.catalog,
+      ...(r.pendingMemberOverrides ? { pendingMemberOverrides: r.pendingMemberOverrides } : {}),
+    };
+  });
+}
+
+/** A whole store snapshot at the current schema version. Pass `releases` to state
+ *  the plans as releases ({@link teamsFromReleases}); `teams` are then the rosters
+ *  they name. */
+export function aState(
+  over: Partial<Omit<AppState, 'teams'>> & { teams?: readonly (Roster | Team)[]; releases?: readonly Release[] } = {},
+): AppState {
+  const { releases, teams, ...rest } = over;
+  // Rosters alone (no plan of their own, no releases given) get the default plan,
+  // on the first of them — what a state of one team and {@link aRelease} always was.
+  const rostersOnly = teams !== undefined && teams.every((t) => !('sprints' in t));
+  const plans = releases ?? (rostersOnly && teams.length ? [aRelease({ id: teams[0].id, teamId: teams[0].id })] : null);
   return {
     version: SCHEMA_VERSION,
-    teams: [aTeam()],
-    releases: [aRelease()],
     items: [],
+    builds: [],
     meta: { lastSyncISO: null },
-    ...over,
+    ...rest,
+    teams: plans
+      ? teamsFromReleases(plans, teams ?? [aRoster()])
+      : // A bare roster is a team with nothing planned.
+        (teams ?? [aTeam()]).map((t) => ({ ...noPlan, ...t })),
   };
 }
+
+/** The plan fields of a team with nothing planned. */
+const noPlan = {
+  workStreams: [],
+  events: [],
+  sprints: [],
+  codeFreezeISO: null,
+  connector: null,
+  sync: null,
+  sprintLengthDays: 14,
+  catalog: null,
+} satisfies Omit<Team, keyof Roster>;

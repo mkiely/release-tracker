@@ -3,7 +3,8 @@
 // all: one work stream per awkward shape, for validating against. See that module
 // for why the demos can't do that job.
 
-import { SCHEMA_VERSION, SPRINT_LEN_DAYS, type AppState, type ItemType, type PlanningState, type Release, type Sprint, type Status, type WorkItem, type WorkStream } from '../types';
+import { SCHEMA_VERSION, SPRINT_LEN_DAYS, type AppState, type ItemType, type LegacyWorkItem, type PlanningState, type Release, type Sprint, type Status, type WorkStream } from '../types';
+import { migrateToTeams } from '../store/seedChoice';
 import { addDays, buildSprints, dOf, todayISO, uid } from './dates';
 import { canonicalBaseline, writeableLocalFields } from './connectorFields';
 import { EDGE_TEAM_ID, buildEdgeCaseRelease } from './seedEdgeCases';
@@ -163,7 +164,7 @@ export function seed(): AppState {
     'Checkout API': 3, 'Search Revamp': 2, 'Mobile Onboarding': 2,
     'Billing Migration': 2, 'Notifications': 1, 'Admin Console': 2,
   };
-  const demoStreams = streamNames.map((n) => ({ id: uid('ws'), name: n, externalId: null, engineersRequired: demoEngineers[n] ?? null, planningState: 'open' as const, muted: false, build: null, externalUrl: null }));
+  const demoStreams = streamNames.map((n) => ({ id: uid('ws'), name: n, externalId: null, engineersRequired: demoEngineers[n] ?? null, planningState: 'open' as const, muted: false, targetBuild: null, build: null, externalUrl: null }));
   // Anchor the release to today so the demo always shows a mix of past, active, and
   // future sprints. Sprint 4 (the one with mixed in-progress/not-started work in
   // RELEASE_MATRIX) is the "active" sprint — land today on its 8th day (of 14).
@@ -188,7 +189,7 @@ export function seed(): AppState {
   };
 
   // generate work items for the demo release from the matrix
-  const items: WorkItem[] = [];
+  const items: LegacyWorkItem[] = [];
   const wsId = (name: string) => demoStreams.find((w) => w.name === name)!.id;
   const coreMembers = teams[0].members; // assign round-robin from the core team
   const subjIdx: Record<string, number> = {};
@@ -348,7 +349,7 @@ export function seed(): AppState {
   const nexusSite = 'acme.atlassian.net';
   const acmeUrl = (extId: string) => `https://${nexusSite}/browse/${extId}`;
   const nexusStreams: WorkStream[] = nexusStreamNames.map((n, i) => ({
-    id: uid('ws'), name: n, externalId: `EPIC-NXS-${i + 1}`, engineersRequired: nexusEngineers[i] ?? null, planningState: nexusPlanning[i] ?? 'open', muted: false, build: null,
+    id: uid('ws'), name: n, externalId: `EPIC-NXS-${i + 1}`, engineersRequired: nexusEngineers[i] ?? null, planningState: nexusPlanning[i] ?? 'open', muted: false, targetBuild: null, build: null,
     externalUrl: acmeUrl(`EPIC-NXS-${i + 1}`),
     codeFreezeISO: nexusFreeze[i] != null ? addDays(nexusStart, nexusFreeze[i]!) : null,
   }));
@@ -356,7 +357,7 @@ export function seed(): AppState {
   // release's sprint window. build !== null marks it off-build; the "on-build only"
   // lens hides it. Exercises the build-filter feature in the demo data.
   const nexusCarriedStream: WorkStream = {
-    id: uid('ws'), name: 'Beta 2 Carryover', externalId: 'EPIC-NXS-B2', engineersRequired: null, planningState: 'open', muted: false, build: 'Nexus Beta 2',
+    id: uid('ws'), name: 'Beta 2 Carryover', externalId: 'EPIC-NXS-B2', engineersRequired: null, planningState: 'open', muted: false, targetBuild: null, build: 'Nexus Beta 2',
     externalUrl: acmeUrl('EPIC-NXS-B2'),
   };
   nexusStreams.push(nexusCarriedStream);
@@ -572,17 +573,24 @@ export function seed(): AppState {
   // dates real ones — so the demo shows blocked ages from first load. The edge
   // release has no readings; the live stamp dates its blocked items on load.
   const byId = new Map(releases.map((r) => [r.id, r]));
-  const dated = (it: WorkItem): WorkItem =>
+  const dated = (it: LegacyWorkItem): LegacyWorkItem =>
     it.status === 'Blocked' ? { ...it, blockedSinceISO: blockedSinceFromReadings(byId.get(it.releaseId)!, it.id) } : it;
 
+  const legacyItems = [...itemsWithBaseline, ...edge.items.map((it) => ({
+    ...it,
+    syncedValues: it.externalId != null ? canonicalBaseline(it, seedWriteable, it.attributes) : null,
+  }))].map(dated);
+
+  // The demos are authored as releases, one per team, and moved to their teams
+  // exactly as a real v33 store is — so every first load runs the migration end to
+  // end. (Each team has a single release, so there is nothing to choose.)
+  const moved = migrateToTeams({ teams, releases, items: legacyItems });
   return {
     version: SCHEMA_VERSION,
-    teams,
-    releases,
-    items: [...itemsWithBaseline, ...edge.items.map((it) => ({
-      ...it,
-      syncedValues: it.externalId != null ? canonicalBaseline(it, seedWriteable, it.attributes) : null,
-    }))].map(dated),
-    meta: { lastSyncISO: null },
+    teams: moved.teams,
+    items: moved.items,
+    builds: [],
+    // Old demo links (/releases/rel_nexus) keep working.
+    meta: { lastSyncISO: null, releaseRedirects: moved.redirects },
   };
 }

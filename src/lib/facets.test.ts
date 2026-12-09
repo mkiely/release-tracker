@@ -24,7 +24,7 @@ import type { Team, WorkItem, WorkStream } from '../types';
 
 // ── Fixtures ───────────────────────────────────────────────────────────────
 
-const item = (over: Partial<WorkItem> = {}): WorkItem => anItem({ id: 'it1', releaseId: 'r1', ...over });
+const item = (over: Partial<WorkItem> = {}): WorkItem => anItem({ id: 'it1', teamId: 'r1', ...over });
 
 const stream = aStream;
 

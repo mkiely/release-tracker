@@ -10,13 +10,14 @@
 //
 // Pure, like derive.ts: `today` is a parameter.
 
-import type { AppState, Release, Team, WorkItem } from '../types';
+import type { AppState, Release, Roster, WorkItem } from '../types';
 import type { HealthVerdict, VelocityAttainment } from './derive';
 import { blockedAge, effectiveCodeFreeze, streamHealth, velocityAttainment } from './derive';
 import { assessRelease, assessStreams } from './streamAssessment';
 import { carryOver, historicContention, scopeChange, sprintReview } from './sprintHistory';
 import { sortStreams } from './streamOrder';
 import { todayISO } from './dates';
+import { hasPlan, planOf } from './plan';
 
 /** A reason a release needs a look, in the order a reader would raise them. */
 export type Attention = 'at-risk' | 'overbooked' | 'velocity-under' | 'chronic-carry-over' | 'long-blocked' | 'grew';
@@ -59,7 +60,7 @@ export interface ReleaseDigest {
   attention: Attention[];
 }
 
-export function releaseDigest(release: Release, team: Team | undefined, items: WorkItem[], today: string = todayISO()): ReleaseDigest {
+export function releaseDigest(release: Release, team: Roster | undefined, items: WorkItem[], today: string = todayISO()): ReleaseDigest {
   const muted = new Set(release.workStreams.filter((ws) => ws.muted).map((ws) => ws.id));
   const counted = items.filter((i) => i.workStreamId === null || !muted.has(i.workStreamId));
   const health = streamHealth(counted);
@@ -144,9 +145,12 @@ export interface PortfolioTeam {
  * team, which is what a team-scoped share carries.
  */
 export function portfolio(state: AppState, today: string = todayISO(), teamId: string | null = null): PortfolioTeam[] {
-  const digests = state.releases
+  // Every team with a plan to show; a bare roster has nothing to digest.
+  const digests = state.teams
+    .filter(hasPlan)
+    .map((t) => planOf(t, today))
     .filter((r) => teamId === null || r.teamId === teamId)
-    .map((r) => releaseDigest(r, state.teams.find((t) => t.id === r.teamId), state.items.filter((i) => i.releaseId === r.id), today));
+    .map((r) => releaseDigest(r, state.teams.find((t) => t.id === r.teamId), state.items.filter((i) => i.teamId === r.id), today));
 
   const order = new Map(state.teams.map((t, k) => [t.id, k]));
   const groups = new Map<string, PortfolioTeam>();

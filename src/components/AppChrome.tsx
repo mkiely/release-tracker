@@ -1,7 +1,7 @@
 // Shared chrome — TopBar, Brand, SyncControls, SettingsPanel, NotFound.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useMatch, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { THEMES, ThemeStore, useTheme } from '../store/theme';
 import { setViewMode, useViewMode, type DensityScreen } from '../store/viewMode';
 import { TEXT_SCALES, TextScaleStore, useTextScale } from '../store/textScale';
@@ -397,13 +397,23 @@ export function EditSprintButton({ release, onEditSprint }: { release: Release; 
   );
 }
 
+/** The screen for an id that names nothing. An id that USED to name a release —
+ *  retired when its team's plan took over (schema v34) — redirects to the same
+ *  screen of that team's plan instead, so old links and bookmarks keep working. */
 export function NotFound({ label }: { label: string }) {
   const navigate = useNavigate();
+  const { id } = useParams();
+  const location = useLocation();
+  const teamId = useStore((s) => (id ? s.meta.releaseRedirects?.[id] : undefined));
+  if (id && teamId && teamId !== id) {
+    const path = location.pathname.replace(`/releases/${id}`, `/releases/${teamId}`);
+    return <Navigate to={`${path}${location.search}`} replace />;
+  }
   return (
     <div className={`screen ${styles.notFound}`}>
       <div className={styles.notFoundLabel}>{label}</div>
       <PButton icon={Icon.chevLeft} onClick={() => navigate('/')}>
-        Back to releases
+        Back to home
       </PButton>
     </div>
   );

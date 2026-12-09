@@ -16,7 +16,7 @@
 //
 // Pure: `today` is a parameter, nothing reads the store.
 
-import type { PlanningState, Release, Sprint, Team, WorkItem, WorkStream } from '../types';
+import type { PlanningState, Release, Sprint, Roster, WorkItem, WorkStream } from '../types';
 import { todayISO } from './dates';
 import {
   effectiveStreamCodeFreeze,
@@ -86,7 +86,7 @@ export interface ReleaseAssessment {
  */
 export function assessStreams(
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   items: WorkItem[],
   opts: { today?: string; unassignedItems?: WorkItem[] } = {},
 ): ReleaseAssessment {
@@ -227,7 +227,7 @@ export interface ReleaseRetro {
  */
 export function assessRelease(
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   items: WorkItem[],
 ): ReleaseRetro {
   const ledger = releaseLedger(release, team);
@@ -302,7 +302,7 @@ export function assessRelease(
  *  is a release-level figure and can't be derived from one stream alone. */
 export function assessStream(
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   items: WorkItem[],
   wsId: string,
   opts: { today?: string } = {},

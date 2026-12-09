@@ -4,21 +4,21 @@
 // dates read from the clock unless passed in. That's what makes the planning
 // maths testable, and it's why `today` is a parameter throughout.
 
-import { STATUSES, type PlanningState, type Release, type Sprint, type StatusSeg, type Team, type WorkItem, type WorkStream } from '../types';
+import { STATUSES, type PlanningState, type Release, type Sprint, type StatusSeg, type Roster, type WorkItem, type WorkStream } from '../types';
 import { between, dOf, todayISO, workdaysInRange } from './dates';
 
 /** Full capacity in person-days: contributing members × the sprint's actual business days. */
-export const fullCap = (team: Team | undefined, sprint: Sprint): number =>
+export const fullCap = (team: Roster | undefined, sprint: Sprint): number =>
   team ? team.members.filter((m) => !m.nonContributing).length * workdaysInRange(sprint.startISO, sprint.endISO) : 0;
 
 /** Fraction of capacity remaining after person-days off (clamped to [0, ∞)). */
-export const capPct = (team: Team | undefined, sprint: Sprint, daysOff: number): number => {
+export const capPct = (team: Roster | undefined, sprint: Sprint, daysOff: number): number => {
   const f = fullCap(team, sprint);
   return f > 0 ? Math.max(0, (f - daysOff) / f) : 0;
 };
 
 /** Sprint velocity in points: team velocity scaled by capacity %, rounded. */
-export const sprintVel = (team: Team | undefined, sprint: Sprint, daysOff: number): number =>
+export const sprintVel = (team: Roster | undefined, sprint: Sprint, daysOff: number): number =>
   Math.round((team ? team.velocity : 0) * capPct(team, sprint, daysOff));
 
 /**
@@ -34,7 +34,7 @@ export const sprintVel = (team: Team | undefined, sprint: Sprint, daysOff: numbe
  * was still unset (0 — the default for connector releases) picks up a meaningful
  * planned figure the moment a velocity is set, instead of being trapped at 0.
  */
-export const plannedVel = (team: Team | undefined, sprint: Sprint): number =>
+export const plannedVel = (team: Roster | undefined, sprint: Sprint): number =>
   sprint.plannedVelocity || sprintVel(team, sprint, sprint.daysOff);
 
 /** The sprint whose date range contains today, or null. */
@@ -308,7 +308,7 @@ export interface ReleaseCapacity {
  *  members. Future sprints use their own daysOff (0 unless set). */
 export const releaseCapacity = (
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   today: string = todayISO(),
   freezeISO: string = effectiveCodeFreeze(release),
 ): ReleaseCapacity => {
@@ -326,7 +326,7 @@ export const releaseCapacity = (
  *  shared by every forecast/runway consumer so a stream reads the same everywhere. */
 export const streamCapacityCtx = (
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   ws: WorkStream | null,
   baseCtx: ReleaseCapacity,
   today: string = todayISO(),
@@ -369,7 +369,7 @@ export interface ReleaseLedger {
  *  that is the entire point, and is why the figure is stable as the release runs. */
 export const releaseLedger = (
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   freezeISO: string = effectiveCodeFreeze(release),
 ): ReleaseLedger => {
   const inWindow = release.sprints.filter((sp) => sp.startISO <= freezeISO);
@@ -837,7 +837,7 @@ export interface VelocityAttainment {
  *  be the release's work items. On-track means delivered ≥ 90% of planned. */
 export function velocityAttainment(
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   items: WorkItem[],
   today: string = todayISO(),
 ): VelocityAttainment {
@@ -886,7 +886,7 @@ export interface VelocitySuggestion {
  */
 export function velocitySuggestion(
   release: Release,
-  team: Team | undefined,
+  team: Roster | undefined,
   items: WorkItem[],
   window = 3,
   today: string = todayISO(),

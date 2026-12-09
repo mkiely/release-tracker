@@ -8,6 +8,10 @@
 //   /releases/:id/backlog           → every incomplete item in the release
 //   /releases/:id/unassigned        → native-build items with no work stream
 // The browser URL persists routing across reloads.
+//
+// Since schema v34 a release id is a team id (the team owns the plan). Until the
+// user picks which release each team continues from, the seed choice stands in for
+// every route; a link to a retired release id redirects (AppChrome `NotFound`).
 
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './app-context';
@@ -19,22 +23,29 @@ import { Sprint } from './routes/Sprint';
 import { WorkStream } from './routes/WorkStream';
 import { Backlog } from './routes/Backlog';
 import { Unassigned } from './routes/Unassigned';
+import { SeedChoice } from './routes/SeedChoice';
+import { useStore } from './store/store';
 
 export default function App() {
+  const awaiting = useStore((s) => s.awaitingSeed);
   return (
     <BrowserRouter>
       <AppProvider>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/teams" element={<Teams />} />
-          <Route path="/portfolio" element={<Portfolio />} />
-          <Route path="/releases/:id" element={<Release />} />
-          <Route path="/releases/:id/sprints/:sprintId" element={<Sprint />} />
-          <Route path="/releases/:id/streams/:wsId" element={<WorkStream />} />
-          <Route path="/releases/:id/backlog" element={<Backlog />} />
-          <Route path="/releases/:id/unassigned" element={<Unassigned />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        {awaiting ? (
+          <SeedChoice awaiting={awaiting} />
+        ) : (
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/teams" element={<Teams />} />
+            <Route path="/portfolio" element={<Portfolio />} />
+            <Route path="/releases/:id" element={<Release />} />
+            <Route path="/releases/:id/sprints/:sprintId" element={<Sprint />} />
+            <Route path="/releases/:id/streams/:wsId" element={<WorkStream />} />
+            <Route path="/releases/:id/backlog" element={<Backlog />} />
+            <Route path="/releases/:id/unassigned" element={<Unassigned />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        )}
       </AppProvider>
     </BrowserRouter>
   );

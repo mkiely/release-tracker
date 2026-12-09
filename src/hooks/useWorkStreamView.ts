@@ -64,7 +64,7 @@ export function useWorkStreamView(): WorkStreamViewProps | null {
 
   const items = selItemsForStream(st, r.id, ws.id);
   const team = selTeam(st, r.teamId);
-  const allItems = st.items.filter((i) => i.releaseId === r.id);
+  const allItems = st.items.filter((i) => i.teamId === r.id);
   const act = activeSprint(r);
   const totalPts = sumPoints(items);
 

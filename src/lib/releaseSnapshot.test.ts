@@ -1,3 +1,4 @@
+import { selReleases } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { aConnectorRelease, aMember, aSprint, aStream, aTeam, anEvent, anItem } from '../test/factories';
 import type { Release, Team, WorkItem } from '../types';
@@ -46,7 +47,7 @@ const team = (overrides: Partial<Team> = {}): Team =>
 // assert the snapshot does NOT leak work-item detail.
 const item = (overrides: Partial<WorkItem> = {}): WorkItem =>
   anItem({
-    releaseId: 'rel_atlas',
+    teamId: 'rel_atlas',
     workStreamId: 'ws_pay',
     key: 'ATL-100',
     subject: 'Secret subject line',
@@ -452,9 +453,9 @@ describe('buildSnapshot — timeline segments', () => {
       release(),
       team(),
       [
-        anItem({ id: 'i1', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 3 }),
-        anItem({ id: 'i2', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp2', points: 5 }),
-        anItem({ id: 'i3', releaseId: 'rel_atlas', workStreamId: 'ws_auth', sprintId: 'sp2', points: 2 }),
+        anItem({ id: 'i1', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 3 }),
+        anItem({ id: 'i2', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp2', points: 5 }),
+        anItem({ id: 'i3', teamId: 'rel_atlas', workStreamId: 'ws_auth', sprintId: 'sp2', points: 2 }),
       ],
       { now: NOW },
     );
@@ -469,8 +470,8 @@ describe('buildSnapshot — timeline segments', () => {
       fourSprints(),
       team(),
       [
-        anItem({ id: 'i1', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 5 }),
-        anItem({ id: 'i2', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp4', points: 1 }),
+        anItem({ id: 'i1', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 5 }),
+        anItem({ id: 'i2', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp4', points: 1 }),
       ],
       { now: NOW },
     );
@@ -485,8 +486,8 @@ describe('buildSnapshot — timeline segments', () => {
       fourSprints(),
       team(),
       [
-        anItem({ id: 'i1', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 4, status: 'Complete' }),
-        anItem({ id: 'i2', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp4', points: 6 }),
+        anItem({ id: 'i1', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 4, status: 'Complete' }),
+        anItem({ id: 'i2', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp4', points: 6 }),
       ],
       { now: NOW },
     );
@@ -503,7 +504,7 @@ describe('buildSnapshot — timeline segments', () => {
     const snap = buildSnapshot(
       release(),
       team(),
-      [anItem({ id: 'i1', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp2', points: null })],
+      [anItem({ id: 'i1', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp2', points: null })],
       { now: NOW },
     );
     const pay = snap.streams.find((s) => s.name === 'Payments')!;
@@ -515,7 +516,7 @@ describe('buildSnapshot — timeline segments', () => {
     const snap = buildSnapshot(
       release(),
       team(),
-      [anItem({ id: 'i1', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: null, points: 3 })],
+      [anItem({ id: 'i1', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: null, points: 3 })],
       { now: NOW },
     );
     expect(snap.streams.find((s) => s.name === 'Payments')!.segments).toEqual([]);
@@ -533,7 +534,7 @@ describe('buildSnapshot — timeline segments', () => {
     const snap = buildSnapshot(
       release(),
       team(),
-      [anItem({ id: 'i1', releaseId: 'rel_atlas', workStreamId: null, build: null, sprintId: 'sp1', points: 3 })],
+      [anItem({ id: 'i1', teamId: 'rel_atlas', workStreamId: null, build: null, sprintId: 'sp1', points: 3 })],
       { now: NOW },
     );
     expect(snap.streams.find((s) => s.name === 'Unassigned')!.unassigned).toBe(true);
@@ -546,8 +547,8 @@ describe('buildSnapshot — timeline segments', () => {
       fourSprints(),
       team(),
       [
-        anItem({ id: 'i1', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 3 }),
-        anItem({ id: 'i2', releaseId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp4', points: 3 }),
+        anItem({ id: 'i1', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp1', points: 3 }),
+        anItem({ id: 'i2', teamId: 'rel_atlas', workStreamId: 'ws_pay', sprintId: 'sp4', points: 3 }),
       ],
       { now: NOW },
     );
@@ -649,8 +650,8 @@ describe('history (v10)', () => {
     // The budget the plan set before the payload shape was fixed: history must not push
     // a real release anywhere near the cap. Half of it leaves room for bigger releases.
     const s = stampSprints(seed());
-    for (const r of s.releases) {
-      const res = await buildSnapshotUrl(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.releaseId === r.id), 'https://x.example');
+    for (const r of selReleases(s)) {
+      const res = await buildSnapshotUrl(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.teamId === r.id), 'https://x.example');
       expect(res.ok && res.url.length < MAX_URL_LENGTH / 2, `${r.name}: ${res.ok ? res.url.length : 'too long'}`).toBe(true);
     }
   });

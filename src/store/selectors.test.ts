@@ -1,28 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { selBacklogItems, selDirtyCount, selItem, selItemsFor, selItemsForStream, selRelease, selTeam, selUnassignedItems } from './store';
-import { SCHEMA_VERSION } from '../types';
-import { aMember, aRelease, aTeam, anItem } from '../test/factories';
-import type { AppState, Release, Team, WorkItem } from '../types';
+import { selBacklogItems, selDirtyCount, selItem, selItemsFor, selItemsForStream, selRelease, selReleases, selTeam, selUnassignedItems } from './store';
+import { aMember, aRelease, aRoster, aState, anItem } from '../test/factories';
+import type { AppState, Release, Roster, WorkItem } from '../types';
 
-const team = (id: string): Team =>
-  aTeam({ id, name: `Team ${id}`, velocity: 20, members: [aMember({ id: `m_${id}`, name: 'Alice' })] });
+const roster = (id: string): Roster =>
+  aRoster({ id, name: `Team ${id}`, velocity: 20, members: [aMember({ id: `m_${id}`, name: 'Alice' })] });
 
+// Each team's plan, stated as a release; the team takes the release's id.
 const release = (id: string): Release =>
-  aRelease({ id, name: `Release ${id}`, teamId: 't1', sprints: [] });
+  aRelease({ id, name: `Release ${id}`, teamId: id });
 
 const item = (id: string, releaseId: string, wsId = 'ws1', dirty: string[] = []): WorkItem =>
-  anItem({ id, releaseId, workStreamId: wsId, sprintId: null, key: `K-${id}`, points: 1, dirtyFields: dirty });
+  anItem({ id, teamId: releaseId, workStreamId: wsId, sprintId: null, key: `K-${id}`, points: 1, dirtyFields: dirty });
 
-const state = (...overrides: Partial<AppState>[]): AppState =>
-  Object.assign(
-    { version: SCHEMA_VERSION, teams: [team('t1'), team('t2')], releases: [release('r1'), release('r2')], items: [], meta: { lastSyncISO: null } },
-    ...overrides,
-  );
+const state = (over: Partial<AppState> = {}): AppState =>
+  aState({ teams: [roster('r1'), roster('r2')], releases: [release('r1'), release('r2')], ...over });
 
 describe('selTeam', () => {
   it('returns the matching team', () => {
-    expect(selTeam(state(), 't1')?.id).toBe('t1');
-    expect(selTeam(state(), 't2')?.id).toBe('t2');
+    expect(selTeam(state(), 'r1')?.id).toBe('r1');
+    expect(selTeam(state(), 'r2')?.id).toBe('r2');
   });
 
   it('returns undefined for an unknown id', () => {
@@ -46,6 +43,29 @@ describe('selRelease', () => {
   it('returns undefined for undefined id', () => {
     expect(selRelease(state(), undefined)).toBeUndefined();
   });
+
+  it("is the team's plan under the team's id, and the same object until the team changes", () => {
+    const s = state();
+    const r = selRelease(s, 'r1')!;
+    expect(r).toMatchObject({ id: 'r1', teamId: 'r1', name: 'Team r1', sprints: s.teams[0].sprints });
+    expect(selRelease(s, 'r1')).toBe(r);
+    const renamed = { ...s, teams: [{ ...s.teams[0], name: 'Renamed' }, s.teams[1]] };
+    expect(selRelease(renamed, 'r1')?.name).toBe('Renamed');
+  });
+});
+
+describe('selReleases', () => {
+  it('lists the teams with a plan, leaving out a bare roster', () => {
+    const bare = { ...state().teams[0], id: 'bare', sprints: [], workStreams: [], connector: null };
+    const s = state();
+    expect(selReleases({ ...s, teams: [...s.teams, bare] }).map((r) => r.id)).toEqual(['r1', 'r2']);
+  });
+
+  it('lists a connected team before its first sync — the calendar is on its way', () => {
+    const s = state();
+    const waiting = { ...s.teams[0], id: 'new', sprints: [], connector: { type: 'acme', config: {} } };
+    expect(selReleases({ ...s, teams: [waiting] }).map((r) => r.id)).toEqual(['new']);
+  });
 });
 
 describe('selItemsFor', () => {
@@ -53,7 +73,7 @@ describe('selItemsFor', () => {
     const items = [item('i1', 'r1'), item('i2', 'r1'), item('i3', 'r2')];
     const result = selItemsFor(state({ items }), 'r1');
     expect(result).toHaveLength(2);
-    expect(result.every((i) => i.releaseId === 'r1')).toBe(true);
+    expect(result.every((i) => i.teamId === 'r1')).toBe(true);
   });
 
   it('returns empty for a release with no items', () => {

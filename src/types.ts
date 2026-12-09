@@ -15,7 +15,7 @@ export type AttrValue = string | number | boolean | null;
 export const WORKDAYS = 10;
 export const SPRINT_LEN_DAYS = 14;
 export const DEFAULT_SPRINT_COUNT = 8;
-export const SCHEMA_VERSION = 33;
+export const SCHEMA_VERSION = 34;
 
 /** Sync-time snapshot of a connector's vocabulary: its item-type catalog, its
  *  status vocabulary (native workflow states mapped to canonical categories),
@@ -49,14 +49,67 @@ export interface ItemType {
 export const LOCAL_ITEM_TYPES = ['Bug', 'User Story', 'Investigation'] as const;
 export type LocalItemType = (typeof LOCAL_ITEM_TYPES)[number];
 
-/** A delivery team. `velocity` is points completed at full capacity; it scales
- *  down per sprint by the capacity fraction (see derive.sprintVel). */
-export interface Team {
+/** A team's identity and roster. `velocity` is points completed at full capacity;
+ *  it scales down per sprint by the capacity fraction (see derive.sprintVel).
+ *
+ *  This was the whole of `Team` through schema v33, when releases owned the plan.
+ *  It survives as its own type because v33 data (and the seed-choice screen that
+ *  reads it) still has teams of exactly this shape. */
+export interface Roster {
   id: string;
   name: string;
   velocity: number;
   members: Member[];
   externalId: string | null;
+}
+
+/**
+ * A delivery team and its plan: one continuing sprint calendar and the work
+ * streams the team owns, with no release boundary (docs/team-timeline.md).
+ *
+ * Through schema v33 a {@link Release} owned these fields and a team could have
+ * several releases, each with its own copy of the same streams. Since v34 the
+ * team owns them once, so a stream that runs past a release keeps its history.
+ * The plan fields keep the names they had on Release, which is what lets the
+ * {@link Release} view (store/selectors `planOf`) be assembled from a team.
+ */
+export interface Team extends Roster {
+  workStreams: WorkStream[];
+  events: ReleaseEvent[];
+  sprints: Sprint[];
+  /** TRANSITIONAL (Phase 1 of docs/team-timeline.md): the team's default code
+   *  check-in deadline, carried from the release it was seeded from. Phase 2 derives
+   *  deadlines from each stream's target build and removes this. null = defaults to
+   *  the last sprint's endISO (see derive.effectiveCodeFreeze). */
+  codeFreezeISO: string | null;
+  connector: ReleaseConnector | null;
+  sync: SyncStatus | null;
+  /** Auto-sync cadence in minutes while the team's plan is open. null/absent = no
+   *  auto-sync. App-owned; ignored when there is no connector. */
+  autoSyncMinutes?: number | null;
+  /** Nominal calendar length of a sprint, in days. Demo teams' calendars are built
+   *  from it; a connector's sprints arrive with their own dates and may vary. */
+  sprintLengthDays: number;
+  /** Snapshot of the connector's vocabulary, taken at each sync (see ReleaseCatalog).
+   *  null/absent = never synced. */
+  catalog?: ReleaseCatalog | null;
+  /** Transient reattach hint from an imported share link: the sharer's app-owned
+   *  `nonContributing` flags, keyed by member `externalId`, parked until the first
+   *  sync creates the members. Consumed and cleared by that sync. */
+  pendingMemberOverrides?: MemberOverride[];
+}
+
+/** One build in the organization's catalog: a labelled check-in deadline that work
+ *  streams aim at (WorkStream.targetBuild) and items land in (WorkItem.build).
+ *  Connector-owned; the app never edits a build. Empty until team sync supplies it
+ *  (Phase 2 of docs/team-timeline.md). */
+export interface Build {
+  externalId: string | null;
+  label: string;
+  /** When check-ins are due. null = the backend hasn't dated it yet. */
+  freezeISO: string | null;
+  /** True once the build takes no more check-ins. */
+  retired: boolean;
 }
 
 /** A work stream's planning posture — see WorkStream.planningState. */
@@ -100,6 +153,11 @@ export interface WorkStream {
    * Survives connector sync (sync only owns name). Defaults false.
    */
   muted: boolean;
+  /** Connector-owned: label of the build this stream is aiming at (a Build.label),
+   *  the plan its deadline comes from. A target, not a container: a stream stays on
+   *  the team's plan until its work is complete, whatever its target. null = no
+   *  declared target. Always null until team sync (Phase 2) supplies it. */
+  targetBuild: string | null;
   /** Connector-owned provenance: the build/release this stream was carried in from,
    *  when it differs from this release. null = native to this release. Drives the
    *  "on-build only" lens (hide carried-in streams). Mirrors WorkItem.build; set by
@@ -234,9 +292,17 @@ export interface SyncStatus {
   message: string | null;
 }
 
-/** A release cycle: a team, a sprint schedule, and the work streams/events
- *  planned across it. Work items reference it by id (they live in AppState.items,
- *  not nested here). A connector-backed release also carries sync state. */
+/**
+ * A release cycle: a team, a sprint schedule, and the work streams/events planned
+ * across it.
+ *
+ * Since schema v34 this is a VIEW, not a stored record: store/selectors `planOf`
+ * assembles it from a {@link Team}, with `id === teamId === team.id`, so every
+ * derivation, hook and presenter written against a release keeps working while the
+ * screens move to the team model (docs/team-timeline.md, Phase 1 → 3). It is also
+ * exactly the shape releases were persisted in through v33, which is what the
+ * migration and the seed-choice screen read.
+ */
 export interface Release {
   id: string;
   name: string;
@@ -290,7 +356,8 @@ export interface MemberOverride {
  *  pair so local edits can be previewed and pushed back to the external system. */
 export interface WorkItem {
   id: string;
-  releaseId: string;
+  /** The team whose plan this item is on. (Through schema v33: `releaseId`.) */
+  teamId: string;
   workStreamId: string | null;
   sprintId: string | null;
   key: string;
@@ -403,14 +470,45 @@ export interface PushError {
   kind: 'create' | 'update';
 }
 
+/** A work item as persisted through schema v33, when it belonged to a release. */
+export type LegacyWorkItem = Omit<WorkItem, 'teamId'> & { releaseId: string };
+
+/** The release-scoped data awaiting a seed choice: everything v33 held, kept intact
+ *  until the user picks which release each team continues from. See
+ *  store/seedChoice.ts and docs/team-timeline.md "Migration". */
+export interface AwaitingSeed {
+  teams: Roster[];
+  releases: Release[];
+  items: LegacyWorkItem[];
+}
+
+/** The persisted application state through schema v33: teams were rosters, and
+ *  releases owned the plan. Read only by the migration and the seed choice. */
+export interface LegacyAppState {
+  version: number;
+  teams: Roster[];
+  releases: Release[];
+  items: LegacyWorkItem[];
+  meta: { lastSyncISO: string | null };
+}
+
 /** The entire persisted application state — the single object the store holds
  *  and serializes to localStorage. `version` drives schema migrations on load. */
 export interface AppState {
   version: number;
   teams: Team[];
-  releases: Release[];
   items: WorkItem[];
-  meta: { lastSyncISO: string | null };
+  /** The organization's build catalog (connector-owned). */
+  builds: Build[];
+  meta: {
+    lastSyncISO: string | null;
+    /** Retired release id -> the team its plan moved to, so a link or bookmark to
+     *  `/releases/<old id>` still lands somewhere. Written by the seed choice. */
+    releaseRedirects?: Record<string, string>;
+  };
+  /** Present only between the v33 → v34 upgrade and the user's seed choice. While
+   *  it is set, the app shows the seed-choice screen instead of its routes. */
+  awaitingSeed?: AwaitingSeed | null;
 }
 
 /** A status segment for the segmented bar: status key + count. */

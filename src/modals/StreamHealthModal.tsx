@@ -33,7 +33,7 @@ export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: str
     );
   }
 
-  const items = allItems.filter((i) => i.releaseId === releaseId);
+  const items = allItems.filter((i) => i.teamId === releaseId);
   const today = todayISO();
   // One assessment for the whole release, so this modal, the stream row that opened
   // it and the metrics tab can't disagree about the same stream.

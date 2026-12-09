@@ -86,7 +86,7 @@ export function useSprintView(): SprintViewProps | null {
   if (!r || !sp) return null;
 
   const team = selTeam(st, r.teamId);
-  const allItems = st.items.filter((i) => i.releaseId === r.id);
+  const allItems = st.items.filter((i) => i.teamId === r.id);
   const items = allItems.filter((i) => i.sprintId === sp.id);
   const off = sp.daysOff;
   const pct = Math.round(capPct(team, sp, off) * 100);

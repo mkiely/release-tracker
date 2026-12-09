@@ -86,7 +86,7 @@ describe('applyCreatedItem', () => {
     const { next, item } = applyCreatedItem(state(), 'rel1', createdItem(), ['points', 'sprint']);
     expect(item).not.toBeNull();
     expect(item).toMatchObject({
-      releaseId: 'rel1', externalId: 'EXT-900', key: 'ABC-900',
+      teamId: 'rel1', externalId: 'EXT-900', key: 'ABC-900',
       workStreamId: 'ws1', sprintId: 'sp1', assignedMemberId: 'm1',
       points: 3, status: 'Not Started', dirtyFields: [],
       syncedValues: { points: 3, sprint: 'sp1' },

@@ -27,4 +27,9 @@ export const FacetPrefs = {
     // accumulate an empty record per release the user ever opened.
     prefs.set(resetKey, Object.keys(forKey).length === 0 ? undefined : forKey);
   },
+  /** Carry a release's selections (and its list screens', `<id>:<variant>`) over to
+   *  the team that continues from it. */
+  rename(from: string, to: string) {
+    prefs.rename(from, to);
+  },
 };

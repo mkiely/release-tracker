@@ -1,0 +1,102 @@
+/* The one-time seed choice: a centred column of team cards, each a radio group of
+   the releases that team could continue from. */
+.body {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 40px 28px;
+  gap: 24px;
+}
+
+.column {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.heading {
+  font-size: var(--rt-fs-display);
+  font-weight: var(--rt-fw-heading);
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.intro {
+  font-size: var(--rt-fs-md);
+  line-height: var(--rt-lh-normal);
+  margin: 0;
+}
+
+.group {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--rt-line);
+}
+
+.groupTitle {
+  font-size: var(--rt-fs-lg);
+  font-weight: var(--rt-fw-bold);
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  align-items: start;
+  padding: 10px 12px;
+  min-height: 32px;
+  border: 1px solid var(--rt-line);
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--rt-paper);
+}
+
+.option:hover {
+  border-color: var(--rt-line-strong);
+}
+
+.option:has(input:checked) {
+  border-color: var(--rt-ink);
+  background: var(--rt-fill);
+}
+
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--rt-ink);
+  outline-offset: 2px;
+}
+
+.radio {
+  margin: 3px 0 0;
+  accent-color: var(--rt-ink);
+}
+
+.optionName {
+  font-size: var(--rt-fs-base);
+  font-weight: var(--rt-fw-semibold);
+}
+
+.optionMeta {
+  grid-column: 2;
+  font-size: var(--rt-fs-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.note {
+  font-size: var(--rt-fs-sm);
+  line-height: var(--rt-lh-normal);
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}

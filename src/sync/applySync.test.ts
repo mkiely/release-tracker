@@ -1,8 +1,9 @@
+import { selReleases } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { applySync } from './applySync';
 import { fixtureMappedRelease } from './fixtures';
 import { buildSprints } from '../lib/dates';
-import { aConnectorRelease, aRelease, aState, anItem } from '../test/factories';
+import { aConnectorRelease, aRelease, aRoster, aState, anItem } from '../test/factories';
 import type { AppState, Release, WorkItem } from '../types';
 import type { MappedRelease } from './schema';
 
@@ -13,7 +14,7 @@ const baseRelease = (): Release => aConnectorRelease({ externalId: null, workStr
 const localRelease = (): Release =>
   aRelease({ workStreams: [], sprints: buildSprints('2026-04-13', {}) });
 
-const baseState = (overrides: Partial<AppState> = {}): AppState =>
+const baseState = (overrides: Parameters<typeof aState>[0] = {}): AppState =>
   aState({ teams: [], releases: [baseRelease()], ...overrides });
 
 const mapped = (over: Partial<MappedRelease> = {}): MappedRelease => ({
@@ -27,8 +28,8 @@ const mapped = (over: Partial<MappedRelease> = {}): MappedRelease => ({
 
 describe('applySync — connector release creates sprints', () => {
   it('creates work streams, sprints (with external dates), and items', () => {
-    const { next, result } = applySync(baseState(), 'rel_1', mapped());
-    const r = next.releases[0];
+    const { next, result } = applySync(baseState(), 'team_1', mapped());
+    const r = selReleases(next)[0];
 
     expect(r.workStreams).toHaveLength(1);
     expect(r.workStreams[0]).toMatchObject({ name: 'Checkout API', externalId: 'EPIC-A' });
@@ -41,7 +42,7 @@ describe('applySync — connector release creates sprints', () => {
 
     expect(next.items).toHaveLength(1);
     expect(next.items[0]).toMatchObject({
-      releaseId: 'rel_1', externalId: 'EXT-1', key: 'EXT-1',
+      teamId: 'team_1', externalId: 'EXT-1', key: 'EXT-1',
       workStreamId: r.workStreams[0].id, sprintId: r.sprints[0].id, status: 'In Progress', points: 5,
       assignedMemberId: null, dirtyFields: [],
     });
@@ -57,15 +58,15 @@ describe('applySync — connector release creates sprints', () => {
       ],
       items: [],
     });
-    const { next, result } = applySync(baseState(), 'rel_1', m);
-    expect(next.releases[0].sprints.map((s) => s.externalId)).toEqual(['JSPR-1', 'JSPR-2']);
+    const { next, result } = applySync(baseState(), 'team_1', m);
+    expect(selReleases(next)[0].sprints.map((s) => s.externalId)).toEqual(['JSPR-1', 'JSPR-2']);
     expect(result.created).toBe(3); // 1 ws + 2 sprints
   });
 });
 
 describe('applySync — external wins on re-sync', () => {
   it('overwrites matched item fields and placement, not its local id', () => {
-    const first = applySync(baseState(), 'rel_1', mapped());
+    const first = applySync(baseState(), 'team_1', mapped());
     const localId = first.next.items[0].id;
 
     const changed = mapped({
@@ -73,7 +74,7 @@ describe('applySync — external wins on re-sync', () => {
         { externalId: 'EXT-1', extWorkStreamId: 'EPIC-A', extSprintId: 'JSPR-1', extAssigneeId: null, fields: { key: 'EXT-1', subject: 'Renamed', description: 'd2', status: 'Complete', points: 8 } },
       ],
     });
-    const { next, result } = applySync(first.next, 'rel_1', changed);
+    const { next, result } = applySync(first.next, 'team_1', changed);
 
     expect(next.items).toHaveLength(1);
     expect(next.items[0].id).toBe(localId); // stable local id
@@ -87,12 +88,12 @@ describe('applySync — external wins on re-sync', () => {
         { externalId: 'EXT-1', extWorkStreamId: 'EPIC-A', extSprintId: 'JSPR-1', extAssigneeId: null, fields: { key: 'EXT-1', subject: 'Tokenize vault', description: 'd', status: 'In Progress', points: null } },
       ],
     });
-    const { next } = applySync(baseState(), 'rel_1', nullPoints);
+    const { next } = applySync(baseState(), 'team_1', nullPoints);
     expect(next.items[0].points).toBeNull();
   });
 
   it('preserves a locally-dirty writeable description across re-sync (external wins on the rest)', () => {
-    const first = applySync(baseState(), 'rel_1', mapped());
+    const first = applySync(baseState(), 'team_1', mapped());
     // Locally edit the description and mark it dirty (as the detail modal would).
     const dirtied = {
       ...first.next,
@@ -107,7 +108,7 @@ describe('applySync — external wins on re-sync', () => {
       ],
     });
     // description is writeable for this connector, so a pending push must survive.
-    const { next } = applySync(dirtied, 'rel_1', changed, ['description']);
+    const { next } = applySync(dirtied, 'team_1', changed, ['description']);
     const item = next.items.find((i) => i.externalId === 'EXT-1')!;
 
     expect(item.description).toBe('<p>Local edit</p>'); // dirty local value preserved
@@ -117,65 +118,65 @@ describe('applySync — external wins on re-sync', () => {
   });
 
   it('updates the dates of an already-linked sprint on the next sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped());
-    const sprintId = first.next.releases[0].sprints[0].id;
+    const first = applySync(baseState(), 'team_1', mapped());
+    const sprintId = selReleases(first.next)[0].sprints[0].id;
 
     const changed = mapped({
       sprints: [{ externalId: 'JSPR-1', fields: { name: 'Sprint 1 (shifted)', startISO: '2026-04-20', endISO: '2026-05-03' } }],
       items: [],
     });
-    const { next } = applySync(first.next, 'rel_1', changed);
+    const { next } = applySync(first.next, 'team_1', changed);
 
-    expect(next.releases[0].sprints).toHaveLength(1); // re-linked, not duplicated
-    expect(next.releases[0].sprints[0]).toMatchObject({
+    expect(selReleases(next)[0].sprints).toHaveLength(1); // re-linked, not duplicated
+    expect(selReleases(next)[0].sprints[0]).toMatchObject({
       id: sprintId, name: 'Sprint 1 (shifted)', startISO: '2026-04-20', endISO: '2026-05-03',
     });
   });
 
   it('preserves app-owned daysOff on a synced sprint across re-sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped());
-    first.next.releases[0].sprints[0].daysOff = 4; // user adjusts local holidays
-    const { next } = applySync(first.next, 'rel_1', mapped());
-    expect(next.releases[0].sprints[0].daysOff).toBe(4);
+    const first = applySync(baseState(), 'team_1', mapped());
+    selReleases(first.next)[0].sprints[0].daysOff = 4; // user adjusts local holidays
+    const { next } = applySync(first.next, 'team_1', mapped());
+    expect(selReleases(next)[0].sprints[0].daysOff).toBe(4);
   });
 
   it('defaults engineersRequired to null on create and preserves it across re-sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped());
-    expect(first.next.releases[0].workStreams[0].engineersRequired).toBeNull();
-    first.next.releases[0].workStreams[0].engineersRequired = 3; // user enriches the stream
-    const { next } = applySync(first.next, 'rel_1', mapped({
+    const first = applySync(baseState(), 'team_1', mapped());
+    expect(selReleases(first.next)[0].workStreams[0].engineersRequired).toBeNull();
+    selReleases(first.next)[0].workStreams[0].engineersRequired = 3; // user enriches the stream
+    const { next } = applySync(first.next, 'team_1', mapped({
       workStreams: [{ externalId: 'EPIC-A', fields: { name: 'Checkout API (renamed)' } }],
     }));
-    expect(next.releases[0].workStreams[0].name).toBe('Checkout API (renamed)'); // external wins on name
-    expect(next.releases[0].workStreams[0].engineersRequired).toBe(3); // app-owned enrichment survives
+    expect(selReleases(next)[0].workStreams[0].name).toBe('Checkout API (renamed)'); // external wins on name
+    expect(selReleases(next)[0].workStreams[0].engineersRequired).toBe(3); // app-owned enrichment survives
   });
 
   it('defaults work stream build to null on create, then external wins on re-sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped());
-    expect(first.next.releases[0].workStreams[0].build).toBeNull(); // native by default
-    first.next.releases[0].workStreams[0].engineersRequired = 2; // user enrichment
-    const { next } = applySync(first.next, 'rel_1', mapped({
+    const first = applySync(baseState(), 'team_1', mapped());
+    expect(selReleases(first.next)[0].workStreams[0].build).toBeNull(); // native by default
+    selReleases(first.next)[0].workStreams[0].engineersRequired = 2; // user enrichment
+    const { next } = applySync(first.next, 'team_1', mapped({
       workStreams: [{ externalId: 'EPIC-A', fields: { name: 'Checkout API', build: 'Orion 1.5' } }],
     }));
-    expect(next.releases[0].workStreams[0].build).toBe('Orion 1.5'); // connector-owned: external wins
-    expect(next.releases[0].workStreams[0].engineersRequired).toBe(2); // app-owned still survives
+    expect(selReleases(next)[0].workStreams[0].build).toBe('Orion 1.5'); // connector-owned: external wins
+    expect(selReleases(next)[0].workStreams[0].engineersRequired).toBe(2); // app-owned still survives
   });
 
   it('matches the same work stream / sprint rather than duplicating', () => {
-    const first = applySync(baseState(), 'rel_1', mapped());
-    const { next } = applySync(first.next, 'rel_1', mapped());
-    expect(next.releases[0].workStreams).toHaveLength(1);
-    expect(next.releases[0].sprints.filter((s) => s.externalId === 'JSPR-1')).toHaveLength(1);
+    const first = applySync(baseState(), 'team_1', mapped());
+    const { next } = applySync(first.next, 'team_1', mapped());
+    expect(selReleases(next)[0].workStreams).toHaveLength(1);
+    expect(selReleases(next)[0].sprints.filter((s) => s.externalId === 'JSPR-1')).toHaveLength(1);
   });
 });
 
 describe('applySync — local-only entities are untouched', () => {
   it('never matches or modifies items with externalId === null', () => {
     const local: WorkItem = anItem({
-      id: 'it_local', releaseId: 'rel_1', workStreamId: 'ws_x', sprintId: 'sp_x',
+      id: 'it_local', teamId: 'team_1', workStreamId: 'ws_x', sprintId: 'sp_x',
       key: 'LOCAL-1', subject: 'Hand-entered', points: 1,
     });
-    const { next } = applySync(baseState({ items: [local] }), 'rel_1', mapped());
+    const { next } = applySync(baseState({ items: [local] }), 'team_1', mapped());
     const stillThere = next.items.find((i) => i.id === 'it_local');
     expect(stillThere).toEqual(local); // unchanged
     expect(next.items).toHaveLength(2); // local + one synced
@@ -189,7 +190,7 @@ describe('applySync — reference resolution', () => {
         { externalId: 'EXT-9', extWorkStreamId: 'EPIC-MISSING', extSprintId: 'JSPR-1', extAssigneeId: null, fields: { key: 'EXT-9', subject: 's', description: '', status: 'In Progress', points: 2 } },
       ],
     });
-    const { next, result } = applySync(baseState(), 'rel_1', m);
+    const { next, result } = applySync(baseState(), 'team_1', m);
     expect(next.items).toHaveLength(0);
     expect(result.skipped).toBe(1);
     expect(result.warnings.some((w) => w.includes('EXT-9'))).toBe(true);
@@ -201,7 +202,7 @@ describe('applySync — reference resolution', () => {
         { externalId: 'EXT-U', extWorkStreamId: null, extSprintId: 'JSPR-1', extAssigneeId: null, fields: { key: 'EXT-U', subject: 'unassigned item', description: '', status: 'Not Started', points: 1 } },
       ],
     });
-    const { next, result } = applySync(baseState(), 'rel_1', m);
+    const { next, result } = applySync(baseState(), 'team_1', m);
     expect(next.items).toHaveLength(1);
     expect(next.items[0].workStreamId).toBeNull();
     expect(result.skipped).toBe(0);
@@ -213,7 +214,7 @@ describe('applySync — reference resolution', () => {
         { externalId: 'EXT-2', extWorkStreamId: 'EPIC-A', extSprintId: 'JSPR-UNKNOWN', extAssigneeId: null, fields: { key: 'EXT-2', subject: 's', description: '', status: 'In Progress', points: 2 } },
       ],
     });
-    const { next, result } = applySync(baseState(), 'rel_1', m);
+    const { next, result } = applySync(baseState(), 'team_1', m);
     expect(next.items[0].sprintId).toBeNull();
     expect(result.warnings.some((w) => w.includes('no sprint'))).toBe(true);
   });
@@ -224,7 +225,7 @@ describe('applySync — reference resolution', () => {
         { externalId: 'EXT-3', extWorkStreamId: 'EPIC-A', extSprintId: null, extAssigneeId: null, fields: { key: 'EXT-3', subject: 's', description: '', status: 'In Progress', points: 2 } },
       ],
     });
-    const { next } = applySync(baseState(), 'rel_1', m);
+    const { next } = applySync(baseState(), 'team_1', m);
     expect(next.items[0].sprintId).toBeNull();
   });
 });
@@ -238,10 +239,10 @@ describe('applySync — local release sprint grid', () => {
       ],
       items: [],
     });
-    const { next } = applySync(baseState({ releases: [localRelease()] }), 'rel_1', m);
-    expect(next.releases[0].sprints[0]).toMatchObject({ externalId: 'JSPR-1' });
-    expect(next.releases[0].sprints[1]).toMatchObject({ externalId: 'JSPR-2' });
-    expect(next.releases[0].sprints).toHaveLength(8); // grid size unchanged — no creation
+    const { next } = applySync(baseState({ releases: [localRelease()] }), 'team_1', m);
+    expect(selReleases(next)[0].sprints[0]).toMatchObject({ externalId: 'JSPR-1' });
+    expect(selReleases(next)[0].sprints[1]).toMatchObject({ externalId: 'JSPR-2' });
+    expect(selReleases(next)[0].sprints).toHaveLength(8); // grid size unchanged — no creation
   });
 
   it('does not overwrite the local grid dates with external dates', () => {
@@ -249,8 +250,8 @@ describe('applySync — local release sprint grid', () => {
       sprints: [{ externalId: 'JSPR-1', fields: { name: 'S1', startISO: '2030-01-01', endISO: '2030-01-14' } }],
       items: [],
     });
-    const { next } = applySync(baseState({ releases: [localRelease()] }), 'rel_1', m);
-    const linked = next.releases[0].sprints.find((s) => s.externalId === 'JSPR-1')!;
+    const { next } = applySync(baseState({ releases: [localRelease()] }), 'team_1', m);
+    const linked = selReleases(next)[0].sprints.find((s) => s.externalId === 'JSPR-1')!;
     expect(linked.startISO).toBe('2026-04-13'); // grid keeps owning dates (option A)
   });
 
@@ -259,15 +260,17 @@ describe('applySync — local release sprint grid', () => {
       externalId: `JSPR-${i}`,
       fields: { name: `S${i}`, startISO: `2026-04-${String(13 + i).padStart(2, '0')}`, endISO: '2026-12-31' },
     }));
-    const { next, result } = applySync(baseState({ releases: [localRelease()] }), 'rel_1', mapped({ sprints, items: [] }));
-    expect(next.releases[0].sprints).toHaveLength(8); // never grows
+    const { next, result } = applySync(baseState({ releases: [localRelease()] }), 'team_1', mapped({ sprints, items: [] }));
+    expect(selReleases(next)[0].sprints).toHaveLength(8); // never grows
     expect(result.skipped).toBe(1);
     expect(result.warnings.some((w) => w.includes('No free sprint slot'))).toBe(true);
   });
 });
 
 describe('applySync — team sync', () => {
-  it('creates a new team from the mapped payload and repoints release.teamId', () => {
+  // Since schema v34 the release being synced IS a team's plan, so the mapped team
+  // updates that same team: there is no other team to create or repoint to.
+  it("gives the plan's own team the connector's identity, name and members", () => {
     const m = mapped({
       team: {
         externalId: 'ACME-TEAM-1',
@@ -278,33 +281,32 @@ describe('applySync — team sync', () => {
         ],
       },
     });
-    const { next } = applySync(baseState(), 'rel_1', m);
-    const newTeam = next.teams.find((t) => t.externalId === 'ACME-TEAM-1');
-    expect(newTeam).toBeDefined();
-    expect(newTeam!.name).toBe('Platform Core');
-    expect(newTeam!.members).toHaveLength(2);
-    expect(newTeam!.members[0]).toMatchObject({ name: 'Ada L.', externalId: 'USR-ADA' });
-    expect(next.releases[0].teamId).toBe(newTeam!.id);
+    const { next } = applySync(baseState(), 'team_1', m);
+    expect(next.teams).toHaveLength(1);
+    const team = next.teams[0];
+    expect(team).toMatchObject({ id: 'team_1', name: 'Platform Core', externalId: 'ACME-TEAM-1' });
+    expect(team.members).toHaveLength(2);
+    expect(team.members[0]).toMatchObject({ name: 'Ada L.', externalId: 'USR-ADA' });
+    expect(selReleases(next)[0].teamId).toBe('team_1');
   });
 
-  it('reuses an existing team by externalId and updates its name', () => {
-    const existingTeam = { id: 'team_x', name: 'Old Name', velocity: 30, externalId: 'ACME-TEAM-1', members: [] };
-    const state = { ...baseState(), teams: [existingTeam], releases: [{ ...baseRelease(), teamId: 'team_x' }] };
+  it('updates the name and keeps the app-owned velocity', () => {
+    const roster = aRoster({ id: 'team_x', name: 'Old Name', velocity: 30, externalId: 'ACME-TEAM-1', members: [] });
+    const state = baseState({ teams: [roster], releases: [{ ...baseRelease(), teamId: 'team_x' }] });
     const m = mapped({
       team: { externalId: 'ACME-TEAM-1', fields: { name: 'New Name' }, members: [] },
     });
-    const { next } = applySync(state, 'rel_1', m);
+    const { next } = applySync(state, 'team_1', m);
     const team = next.teams.find((t) => t.externalId === 'ACME-TEAM-1')!;
     expect(team.name).toBe('New Name');
     expect(team.velocity).toBe(30); // app-owned, never overwritten
-    expect(next.releases[0].teamId).toBe('team_x');
   });
 
   it('upserts members by externalId and preserves local members', () => {
     const localMember = { id: 'm_local', name: 'Local User', externalId: null, nonContributing: false };
     const syncedMember = { id: 'm_synced', name: 'Ada L.', externalId: 'USR-ADA', nonContributing: false };
-    const existingTeam = { id: 'team_x', name: 'T', velocity: 20, externalId: 'ACME-TEAM-1', members: [localMember, syncedMember] };
-    const state = { ...baseState(), teams: [existingTeam], releases: [{ ...baseRelease(), teamId: 'team_x' }] };
+    const roster = aRoster({ id: 'team_x', name: 'T', velocity: 20, externalId: 'ACME-TEAM-1', members: [localMember, syncedMember] });
+    const state = baseState({ teams: [roster], releases: [{ ...baseRelease(), teamId: 'team_x' }] });
     const m = mapped({
       team: {
         externalId: 'ACME-TEAM-1',
@@ -315,7 +317,7 @@ describe('applySync — team sync', () => {
         ],
       },
     });
-    const { next } = applySync(state, 'rel_1', m);
+    const { next } = applySync(state, 'team_1', m);
     const team = next.teams.find((t) => t.externalId === 'ACME-TEAM-1')!;
     // Ada updated, Marco added, local member preserved
     expect(team.members).toHaveLength(3);
@@ -324,14 +326,13 @@ describe('applySync — team sync', () => {
   });
 
   it('applies a shared nonContributing override to a newly created member, over the connector seed, then clears it', () => {
-    // Fresh import: unbound team, override stashed on the release. The connector reports
-    // Ada as contributing, but the sharer had flagged her non-contributing.
+    // Fresh import: an empty roster, the override stashed on the team. The connector
+    // reports Ada as contributing, but the sharer had flagged her non-contributing.
     const release = {
       ...baseRelease(),
-      teamId: '',
       pendingMemberOverrides: [{ externalId: 'USR-ADA', nonContributing: true }],
     };
-    const state = { ...baseState(), releases: [release] };
+    const state = baseState({ releases: [release] });
     const m = mapped({
       team: {
         externalId: 'ACME-TEAM-1',
@@ -342,22 +343,22 @@ describe('applySync — team sync', () => {
         ],
       },
     });
-    const { next } = applySync(state, 'rel_1', m);
+    const { next } = applySync(state, 'team_1', m);
     const team = next.teams.find((t) => t.externalId === 'ACME-TEAM-1')!;
     // Override wins over the connector's false seed for Ada; Marco (no override) defaults.
     expect(team.members.find((mm) => mm.externalId === 'USR-ADA')!.nonContributing).toBe(true);
     expect(team.members.find((mm) => mm.externalId === 'USR-MARCO')!.nonContributing).toBe(false);
     // One-shot hint is consumed once the team arrives.
-    expect(next.releases[0].pendingMemberOverrides).toBeUndefined();
+    expect(selReleases(next)[0].pendingMemberOverrides).toBeUndefined();
   });
 
-  it('does not sync team for local releases even if payload has one', () => {
+  it('does not sync the team for a local plan even if the payload has one', () => {
     const m = mapped({
       team: { externalId: 'ACME-TEAM-1', fields: { name: 'Platform Core' }, members: [] },
     });
-    const { next } = applySync(baseState({ releases: [localRelease()] }), 'rel_1', m);
-    expect(next.teams).toHaveLength(0); // no team created
-    expect(next.releases[0].teamId).toBe('team_1'); // unchanged
+    const { next } = applySync(baseState({ releases: [localRelease()] }), 'team_1', m);
+    expect(next.teams[0].externalId).toBeNull();
+    expect(next.teams[0].name).toBe('');
   });
 });
 
@@ -373,7 +374,7 @@ describe('applySync — assignee resolution', () => {
         { externalId: 'EXT-1', extWorkStreamId: 'EPIC-A', extSprintId: 'JSPR-1', extAssigneeId: 'USR-ADA', fields: { key: 'EXT-1', subject: 's', description: '', status: 'In Progress', points: 5 } },
       ],
     });
-    const { next } = applySync(baseState(), 'rel_1', m);
+    const { next } = applySync(baseState(), 'team_1', m);
     const item = next.items[0];
     const ada = next.teams[0].members.find((m) => m.externalId === 'USR-ADA')!;
     expect(item.assignedMemberId).toBe(ada.id);
@@ -385,7 +386,7 @@ describe('applySync — assignee resolution', () => {
         { externalId: 'EXT-1', extWorkStreamId: 'EPIC-A', extSprintId: 'JSPR-1', extAssigneeId: 'USR-UNKNOWN', fields: { key: 'EXT-1', subject: 's', description: '', status: 'In Progress', points: 5 } },
       ],
     });
-    const { next } = applySync(baseState(), 'rel_1', m);
+    const { next } = applySync(baseState(), 'team_1', m);
     expect(next.items[0].assignedMemberId).toBeNull();
   });
 });
@@ -393,19 +394,19 @@ describe('applySync — assignee resolution', () => {
 describe('applySync — dirty-aware pull', () => {
   it('preserves locally-dirty writeable field (points) across sync', () => {
     // First sync: creates item
-    const first = applySync(baseState(), 'rel_1', mapped(), ['points', 'sprint']);
+    const first = applySync(baseState(), 'team_1', mapped(), ['points', 'sprint']);
     const item = first.next.items[0];
     // Simulate user editing points locally → mark as dirty
     item.points = 13;
     item.dirtyFields = ['points'];
 
     // Second sync: external sends points = 5, but local is dirty → preserve 13
-    const { next } = applySync(first.next, 'rel_1', mapped(), ['points', 'sprint']);
+    const { next } = applySync(first.next, 'team_1', mapped(), ['points', 'sprint']);
     expect(next.items[0].points).toBe(13); // preserved
   });
 
   it('preserves locally-dirty sprint across sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped(), ['points', 'sprint']);
+    const first = applySync(baseState(), 'team_1', mapped(), ['points', 'sprint']);
     const item = first.next.items[0];
     const originalSprintId = item.sprintId;
 
@@ -414,16 +415,16 @@ describe('applySync — dirty-aware pull', () => {
     item.dirtyFields = ['sprint'];
 
     // Re-sync tries to place it in the original sprint — but local dirty wins
-    const { next } = applySync(first.next, 'rel_1', mapped(), ['points', 'sprint']);
+    const { next } = applySync(first.next, 'team_1', mapped(), ['points', 'sprint']);
     expect(next.items[0].sprintId).toBeNull(); // preserved, not overwritten
     // Sanity: the sprint still exists
-    expect(next.releases[0].sprints[0].id).toBe(originalSprintId);
+    expect(selReleases(next)[0].sprints[0].id).toBe(originalSprintId);
   });
 
   it('clears a dirty flag once the connector holds the same value (a push restored from a stale backup)', () => {
     // The backup was taken after the edit but before the push cleared the flag;
     // the push landed. Pulling must recognise the edit as already delivered.
-    const first = applySync(baseState(), 'rel_1', mapped(), ['points', 'sprint']);
+    const first = applySync(baseState(), 'team_1', mapped(), ['points', 'sprint']);
     const item = first.next.items[0];
     item.points = 13;
     item.dirtyFields = ['points'];
@@ -433,34 +434,34 @@ describe('applySync — dirty-aware pull', () => {
         { externalId: 'EXT-1', extWorkStreamId: 'EPIC-A', extSprintId: 'JSPR-1', extAssigneeId: null, fields: { key: 'EXT-1', subject: 's', description: '', status: 'In Progress', points: 13 } },
       ],
     });
-    const { next } = applySync(first.next, 'rel_1', landed, ['points', 'sprint']);
+    const { next } = applySync(first.next, 'team_1', landed, ['points', 'sprint']);
     expect(next.items[0].points).toBe(13);
     expect(next.items[0].dirtyFields).toEqual([]);
   });
 
   it('keeps a dirty flag whose value still differs, and never adds one', () => {
-    const first = applySync(baseState(), 'rel_1', mapped(), ['points', 'sprint']);
+    const first = applySync(baseState(), 'team_1', mapped(), ['points', 'sprint']);
     const item = first.next.items[0];
     item.points = 13;
     item.dirtyFields = ['points'];
 
-    const { next } = applySync(first.next, 'rel_1', mapped(), ['points', 'sprint']);
+    const { next } = applySync(first.next, 'team_1', mapped(), ['points', 'sprint']);
     expect(next.items[0].dirtyFields).toEqual(['points']);
   });
 
   it('does not preserve dirty field if it is not in the writeable set', () => {
     // Same setup but writeableItemFields does not include 'points'
-    const first = applySync(baseState(), 'rel_1', mapped(), ['sprint']);
+    const first = applySync(baseState(), 'team_1', mapped(), ['sprint']);
     const item = first.next.items[0];
     item.points = 13;
     item.dirtyFields = ['points']; // dirty, but NOT in writeable
 
-    const { next } = applySync(first.next, 'rel_1', mapped(), ['sprint']);
+    const { next } = applySync(first.next, 'team_1', mapped(), ['sprint']);
     expect(next.items[0].points).toBe(5); // external wins, dirty ignored
   });
 
   it('external wins on read-only fields even if item has dirty writeable fields', () => {
-    const first = applySync(baseState(), 'rel_1', mapped(), ['points', 'sprint']);
+    const first = applySync(baseState(), 'team_1', mapped(), ['points', 'sprint']);
     const item = first.next.items[0];
     item.points = 13;
     item.dirtyFields = ['points'];
@@ -470,7 +471,7 @@ describe('applySync — dirty-aware pull', () => {
         { externalId: 'EXT-1', extWorkStreamId: 'EPIC-A', extSprintId: 'JSPR-1', extAssigneeId: null, fields: { key: 'EXT-1', subject: 'Updated subject', description: 'd2', status: 'Complete', points: 5 } },
       ],
     });
-    const { next } = applySync(first.next, 'rel_1', changed, ['points', 'sprint']);
+    const { next } = applySync(first.next, 'team_1', changed, ['points', 'sprint']);
     expect(next.items[0].subject).toBe('Updated subject'); // read-only, external wins
     expect(next.items[0].status).toBe('Complete'); // read-only, external wins
     expect(next.items[0].points).toBe(13); // writeable + dirty, preserved
@@ -485,25 +486,25 @@ describe('applySync — build field', () => {
 
   it('sets build from the mapped field on item create', () => {
     const m = mapped({ items: [itemWithBuild('Orion 1.5')] });
-    const { next } = applySync(baseState(), 'rel_1', m);
+    const { next } = applySync(baseState(), 'team_1', m);
     expect(next.items[0].build).toBe('Orion 1.5');
   });
 
   it('sets build: null when the connector omits the field', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped());
+    const { next } = applySync(baseState(), 'team_1', mapped());
     expect(next.items[0].build).toBeNull();
   });
 
   it('updates build on re-sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithBuild(null)] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithBuild(null)] }));
     const m2 = mapped({ items: [itemWithBuild('Orion 1.5')] });
-    const { next } = applySync(first.next, 'rel_1', m2);
+    const { next } = applySync(first.next, 'team_1', m2);
     expect(next.items[0].build).toBe('Orion 1.5');
   });
 
   it('clears build to null when the connector removes it on re-sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithBuild('Orion 1.5')] }));
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithBuild(null)] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithBuild('Orion 1.5')] }));
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithBuild(null)] }));
     expect(next.items[0].build).toBeNull();
   });
 });
@@ -518,27 +519,27 @@ describe('applySync — externalUrl (connector deep link)', () => {
   });
 
   it('sets item externalUrl from the mapped field on create', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped({ items: [itemWithUrl('https://acme.test/browse/EXT-1')] }));
+    const { next } = applySync(baseState(), 'team_1', mapped({ items: [itemWithUrl('https://acme.test/browse/EXT-1')] }));
     expect(next.items[0].externalUrl).toBe('https://acme.test/browse/EXT-1');
   });
 
   it('sets item externalUrl: null when the connector omits the field', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped());
+    const { next } = applySync(baseState(), 'team_1', mapped());
     expect(next.items[0].externalUrl).toBeNull();
   });
 
   it('external wins on item externalUrl across re-sync (set then clear)', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithUrl('https://acme.test/browse/EXT-1')] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithUrl('https://acme.test/browse/EXT-1')] }));
     expect(first.next.items[0].externalUrl).toBe('https://acme.test/browse/EXT-1');
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithUrl(null)] }));
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithUrl(null)] }));
     expect(next.items[0].externalUrl).toBeNull();
   });
 
   it('sets and updates work-stream externalUrl (external wins)', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ workStreams: [wsWithUrl('https://acme.test/browse/EPIC-A')] }));
-    expect(first.next.releases[0].workStreams[0].externalUrl).toBe('https://acme.test/browse/EPIC-A');
-    const { next } = applySync(first.next, 'rel_1', mapped({ workStreams: [wsWithUrl(null)] }));
-    expect(next.releases[0].workStreams[0].externalUrl).toBeNull();
+    const first = applySync(baseState(), 'team_1', mapped({ workStreams: [wsWithUrl('https://acme.test/browse/EPIC-A')] }));
+    expect(selReleases(first.next)[0].workStreams[0].externalUrl).toBe('https://acme.test/browse/EPIC-A');
+    const { next } = applySync(first.next, 'team_1', mapped({ workStreams: [wsWithUrl(null)] }));
+    expect(selReleases(next)[0].workStreams[0].externalUrl).toBeNull();
   });
 });
 
@@ -549,30 +550,30 @@ describe('applySync — item timestamps', () => {
   });
 
   it('takes createdISO / updatedISO from the connector on create', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
+    const { next } = applySync(baseState(), 'team_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
     expect(next.items[0].createdISO).toBe('2026-06-01T09:00:00Z');
     expect(next.items[0].updatedISO).toBe('2026-07-02T14:30:00Z');
   });
 
   it('leaves both null when the connector sends no timestamps', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped());
+    const { next } = applySync(baseState(), 'team_1', mapped());
     expect(next.items[0].createdISO).toBeNull();
     expect(next.items[0].updatedISO).toBeNull();
   });
 
   it('external wins on re-sync — the backend owns both', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-29T08:00:00Z')] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-29T08:00:00Z')] }));
     expect(next.items[0].updatedISO).toBe('2026-07-29T08:00:00Z');
   });
 
   // A moved updatedAt is the backend reporting a real change — including one the
   // app doesn't model — so it must not be counted as a no-op re-sync.
   it('counts a moved updatedAt as an update, not unchanged', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
-    const same = applySync(first.next, 'rel_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
+    const same = applySync(first.next, 'team_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-02T14:30:00Z')] }));
     expect(same.result.updated).toBe(0);
-    const moved = applySync(first.next, 'rel_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-29T08:00:00Z')] }));
+    const moved = applySync(first.next, 'team_1', mapped({ items: [itemAt('2026-06-01T09:00:00Z', '2026-07-29T08:00:00Z')] }));
     expect(moved.result.updated).toBe(1);
   });
 });
@@ -584,20 +585,20 @@ describe('applySync — item author', () => {
   });
 
   it('takes createdBy from the connector, and external wins on re-sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [byName('Priya Varma')] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [byName('Priya Varma')] }));
     expect(first.next.items[0].createdBy).toBe('Priya Varma');
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [byName(null)] }));
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [byName(null)] }));
     expect(next.items[0].createdBy).toBeNull();
   });
 
   it('is null when the connector sends no author', () => {
-    expect(applySync(baseState(), 'rel_1', mapped()).next.items[0].createdBy).toBeNull();
+    expect(applySync(baseState(), 'team_1', mapped()).next.items[0].createdBy).toBeNull();
   });
 
   it('counts a changed author as an update', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [byName('A')] }));
-    expect(applySync(first.next, 'rel_1', mapped({ items: [byName('A')] })).result.updated).toBe(0);
-    expect(applySync(first.next, 'rel_1', mapped({ items: [byName('B')] })).result.updated).toBe(1);
+    const first = applySync(baseState(), 'team_1', mapped({ items: [byName('A')] }));
+    expect(applySync(first.next, 'team_1', mapped({ items: [byName('A')] })).result.updated).toBe(0);
+    expect(applySync(first.next, 'team_1', mapped({ items: [byName('B')] })).result.updated).toBe(1);
   });
 });
 
@@ -610,40 +611,40 @@ describe('applySync — attributes (connector vocabulary)', () => {
 
   it('stores item attributes on create', () => {
     const m = mapped({ items: [itemWithAttrs({ severity: 'high', regression: true })] });
-    const { next } = applySync(baseState(), 'rel_1', m);
+    const { next } = applySync(baseState(), 'team_1', m);
     expect(next.items[0].attributes).toEqual({ severity: 'high', regression: true });
   });
 
   it('defaults to {} when the connector omits the bag', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped({ items: [itemWithAttrs()] }));
+    const { next } = applySync(baseState(), 'team_1', mapped({ items: [itemWithAttrs()] }));
     expect(next.items[0].attributes).toEqual({});
   });
 
   it('external wins wholesale on re-sync (updated + removed keys)', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithAttrs({ severity: 'low', flaky: true })] }));
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithAttrs({ severity: 'critical' })] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithAttrs({ severity: 'low', flaky: true })] }));
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithAttrs({ severity: 'critical' })] }));
     expect(next.items[0].attributes).toEqual({ severity: 'critical' });
   });
 
   it('preserves a locally-dirty writeable attribute on pull and records the external baseline', () => {
     // First sync establishes the item with severity 'low'.
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }), ['points', 'sprint', 'severity']);
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }), ['points', 'sprint', 'severity']);
     // Local edit: severity → 'critical', pending push.
     first.next.items[0].attributes = { severity: 'critical' };
     first.next.items[0].dirtyFields = ['severity'];
     // Re-sync still reports 'low' externally.
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }), ['points', 'sprint', 'severity']);
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }), ['points', 'sprint', 'severity']);
     expect(next.items[0].attributes).toEqual({ severity: 'critical' }); // local pending edit survives
     expect(next.items[0].dirtyFields).toEqual(['severity']);
     expect(next.items[0].syncedValues).toEqual({ points: 3, sprint: expect.any(String), severity: 'low' });
   });
 
   it('overwrites a non-writeable attribute even when locally modified', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }));
     first.next.items[0].attributes = { severity: 'critical' };
     first.next.items[0].dirtyFields = ['severity'];
     // severity NOT in writeableItemFields → external wins.
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }), ['points', 'sprint']);
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithAttrs({ severity: 'low' })] }), ['points', 'sprint']);
     expect(next.items[0].attributes).toEqual({ severity: 'low' });
   });
 
@@ -651,10 +652,10 @@ describe('applySync — attributes (connector vocabulary)', () => {
     const ws = (attributes?: Record<string, string | number | boolean | null>) => ({
       externalId: 'EPIC-A', ...(attributes !== undefined && { attributes }), fields: { name: 'Checkout API' },
     });
-    const first = applySync(baseState(), 'rel_1', mapped({ workStreams: [ws({ area: 'payments' })] }));
-    expect(first.next.releases[0].workStreams[0].attributes).toEqual({ area: 'payments' });
-    const { next } = applySync(first.next, 'rel_1', mapped({ workStreams: [ws()] }));
-    expect(next.releases[0].workStreams[0].attributes).toEqual({});
+    const first = applySync(baseState(), 'team_1', mapped({ workStreams: [ws({ area: 'payments' })] }));
+    expect(selReleases(first.next)[0].workStreams[0].attributes).toEqual({ area: 'payments' });
+    const { next } = applySync(first.next, 'team_1', mapped({ workStreams: [ws()] }));
+    expect(selReleases(next)[0].workStreams[0].attributes).toEqual({});
   });
 });
 
@@ -665,27 +666,27 @@ describe('applySync — status vocabulary', () => {
   });
 
   it('stores the native state on create and refreshes it on re-sync (external wins)', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithStatus('Under Review', { id: 'qa', label: 'QA Verify' })] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithStatus('Under Review', { id: 'qa', label: 'QA Verify' })] }));
     expect(first.next.items[0].status).toBe('Under Review');
     expect(first.next.items[0].statusNative).toEqual({ id: 'qa', label: 'QA Verify' });
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithStatus('Complete', { id: 'done', label: 'Done' })] }));
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithStatus('Complete', { id: 'done', label: 'Done' })] }));
     expect(next.items[0].status).toBe('Complete');
     expect(next.items[0].statusNative).toEqual({ id: 'done', label: 'Done' });
   });
 
   it('leaves statusNative null when the connector sends none', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped({ items: [itemWithStatus('In Progress')] }));
+    const { next } = applySync(baseState(), 'team_1', mapped({ items: [itemWithStatus('In Progress')] }));
     expect(next.items[0].statusNative).toBeNull();
   });
 
   it('preserves a locally-dirty status on pull and baselines the external native id', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithStatus('In Progress', { id: 'in_progress', label: 'Doing' })] }), ['points', 'sprint', 'status']);
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithStatus('In Progress', { id: 'in_progress', label: 'Doing' })] }), ['points', 'sprint', 'status']);
     // Local edit: move to QA, pending push.
     first.next.items[0].status = 'Under Review';
     first.next.items[0].statusNative = { id: 'qa', label: 'QA Verify' };
     first.next.items[0].dirtyFields = ['status'];
     // External still reports Doing.
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithStatus('In Progress', { id: 'in_progress', label: 'Doing' })] }), ['points', 'sprint', 'status']);
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithStatus('In Progress', { id: 'in_progress', label: 'Doing' })] }), ['points', 'sprint', 'status']);
     expect(next.items[0].status).toBe('Under Review');
     expect(next.items[0].statusNative).toEqual({ id: 'qa', label: 'QA Verify' });
     expect(next.items[0].dirtyFields).toEqual(['status']);
@@ -693,7 +694,7 @@ describe('applySync — status vocabulary', () => {
   });
 
   it('baselines the bare category when status is writeable but no vocabulary exists', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped({ items: [itemWithStatus('Blocked')] }), ['points', 'sprint', 'status']);
+    const { next } = applySync(baseState(), 'team_1', mapped({ items: [itemWithStatus('Blocked')] }), ['points', 'sprint', 'status']);
     expect(next.items[0].syncedValues?.status).toBe('Blocked');
   });
 });
@@ -709,24 +710,24 @@ describe('applySync — descriptionFormat field', () => {
 
   it('sets descriptionFormat: html on item create when connector sends html', () => {
     const m = mapped({ items: [itemWithFormat('html')] });
-    const { next } = applySync(baseState(), 'rel_1', m);
+    const { next } = applySync(baseState(), 'team_1', m);
     expect(next.items[0].descriptionFormat).toBe('html');
   });
 
   it('defaults to descriptionFormat: text when connector omits the field on create', () => {
-    const { next } = applySync(baseState(), 'rel_1', mapped());
+    const { next } = applySync(baseState(), 'team_1', mapped());
     expect(next.items[0].descriptionFormat).toBe('text');
   });
 
   it('updates descriptionFormat to html on re-sync when connector sends html', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithFormat('text')] }));
-    const { next } = applySync(first.next, 'rel_1', mapped({ items: [itemWithFormat('html')] }));
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithFormat('text')] }));
+    const { next } = applySync(first.next, 'team_1', mapped({ items: [itemWithFormat('html')] }));
     expect(next.items[0].descriptionFormat).toBe('html');
   });
 
   it('resets descriptionFormat to text when connector omits the field on re-sync', () => {
-    const first = applySync(baseState(), 'rel_1', mapped({ items: [itemWithFormat('html')] }));
-    const { next } = applySync(first.next, 'rel_1', mapped()); // no descriptionFormat in fields
+    const first = applySync(baseState(), 'team_1', mapped({ items: [itemWithFormat('html')] }));
+    const { next } = applySync(first.next, 'team_1', mapped()); // no descriptionFormat in fields
     expect(next.items[0].descriptionFormat).toBe('text');
   });
 });
@@ -735,7 +736,7 @@ describe('applySync — purity', () => {
   it('does not mutate the input state', () => {
     const state = baseState();
     const snapshot = JSON.stringify(state);
-    applySync(state, 'rel_1', mapped());
+    applySync(state, 'team_1', mapped());
     expect(JSON.stringify(state)).toBe(snapshot);
   });
 
@@ -754,8 +755,8 @@ describe('applySync — purity', () => {
 // fixture would sail straight past.
 describe('applySync — against the full Acme fixture payload', () => {
   it('ingests the representative wire payload without warnings', () => {
-    const { next, result } = applySync(baseState(), 'rel_1', fixtureMappedRelease());
-    const release = next.releases[0];
+    const { next, result } = applySync(baseState(), 'team_1', fixtureMappedRelease());
+    const release = selReleases(next)[0];
 
     expect(result.warnings).toEqual([]);
     expect(next.items.length).toBeGreaterThan(0);
@@ -768,7 +769,7 @@ describe('applySync — against the full Acme fixture payload', () => {
     const streamIds = new Set(release.workStreams.map((w) => w.id));
     const sprintIds = new Set(release.sprints.map((s) => s.id));
     for (const it of next.items) {
-      expect(it.releaseId).toBe('rel_1');
+      expect(it.teamId).toBe('team_1');
       expect(it.workStreamId === null || streamIds.has(it.workStreamId)).toBe(true);
       expect(it.sprintId === null || sprintIds.has(it.sprintId)).toBe(true);
       expect(it.externalId).not.toBeNull();
@@ -776,12 +777,12 @@ describe('applySync — against the full Acme fixture payload', () => {
   });
 
   it('is idempotent — re-syncing the same payload updates rather than duplicates', () => {
-    const first = applySync(baseState(), 'rel_1', fixtureMappedRelease());
-    const second = applySync(first.next, 'rel_1', fixtureMappedRelease());
+    const first = applySync(baseState(), 'team_1', fixtureMappedRelease());
+    const second = applySync(first.next, 'team_1', fixtureMappedRelease());
 
     expect(second.next.items).toHaveLength(first.next.items.length);
-    expect(second.next.releases[0].workStreams).toHaveLength(first.next.releases[0].workStreams.length);
-    expect(second.next.releases[0].sprints).toHaveLength(first.next.releases[0].sprints.length);
+    expect(selReleases(second.next)[0].workStreams).toHaveLength(selReleases(first.next)[0].workStreams.length);
+    expect(selReleases(second.next)[0].sprints).toHaveLength(selReleases(first.next)[0].sprints.length);
     expect(second.result.created).toBe(0);
   });
 });

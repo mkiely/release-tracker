@@ -42,4 +42,8 @@ export const ExportScopePrefs = {
   set(releaseId: string, scope: ExportScope) {
     prefs.set(releaseId, scope === DEFAULT_EXPORT_SCOPE ? undefined : scope);
   },
+  /** Carry a release's stored scope over to the team that continues from it. */
+  rename(from: string, to: string) {
+    prefs.rename(from, to);
+  },
 };
