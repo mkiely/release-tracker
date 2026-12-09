@@ -13,6 +13,8 @@ export type {
   MappedSprint,
   MappedTeam,
   MappedMember,
+  MappedBuild,
+  TeamSyncPayload,
   ContractStatus,
   PushItemChange,
   PushResult,

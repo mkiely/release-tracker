@@ -18,6 +18,16 @@ export type MappedTeam = Schemas['MappedTeam'];
 export type MappedWorkStream = Schemas['MappedWorkStream'];
 export type MappedSprint = Schemas['MappedSprint'];
 export type MappedItem = Schemas['MappedItem'];
+
+/** One build in the org-level catalog: a labelled, dated check-in deadline that
+ *  streams and items reference. The service owns its freeze date. */
+export type MappedBuild = Schemas['MappedBuild'];
+
+/** The team-scoped sync payload (POST /teams/sync) — the team's sprints, streams and
+ *  items plus the org's build catalog. Supersedes {@link MappedRelease}. */
+export type TeamSyncPayload = Schemas['TeamSyncPayload'];
+
+/** @deprecated since 0.23.0 — the release-scoped payload. Use {@link TeamSyncPayload}. */
 export type MappedRelease = Schemas['MappedRelease'];
 
 export type ConnectorConfigField = Schemas['ConnectorConfigField'];
@@ -43,6 +53,8 @@ export type ValidationProblem = Schemas['ValidationProblem'];
 
 /** Request bodies (primarily for the service side). */
 export type ReleaseConnectorPayload = Schemas['ReleaseConnector'];
+export type TeamSyncRequest = Schemas['TeamSyncRequest'];
+/** @deprecated since 0.23.0 — use {@link TeamSyncRequest}. */
 export type SyncRequest = Schemas['SyncRequest'];
 export type ValidateRequest = Schemas['ValidateRequest'];
 export type PushItemChange = Schemas['PushItemChange'];
@@ -70,4 +82,4 @@ export type { paths, components, operations } from './generated';
  * Distinct from the app's localStorage SCHEMA_VERSION — this versions the wire
  * contract between the app and the sync service.
  */
-export const SYNC_CONTRACT_VERSION = '0.22.0';
+export const SYNC_CONTRACT_VERSION = '0.23.0';
