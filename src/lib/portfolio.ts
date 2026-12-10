@@ -12,7 +12,7 @@
 
 import type { AppState, Plan, Roster, WorkItem } from '../types';
 import type { HealthVerdict, VelocityAttainment } from './derive';
-import { blockedAge, effectiveCodeFreeze, streamHealth, velocityAttainment } from './derive';
+import { blockedAge, streamHealth, upcomingFreezes, velocityAttainment } from './derive';
 import { assessRelease, assessStreams } from './streamAssessment';
 import { carryOver, historicContention, scopeChange, sprintReview } from './sprintHistory';
 import { sortStreams } from './streamOrder';
@@ -28,7 +28,13 @@ export interface PlanDigest {
   name: string;
   /** The last sprint's end; null for a plan with no sprints. */
   endISO: string | null;
-  freezeISO: string;
+  /** The next freeze ahead among streams with work left (derive.upcomingFreezes);
+   *  null when none is dated ahead. Links made before schema v36 carry the plan-wide
+   *  freeze here, which is the closest thing they had. */
+  freezeISO: string | null;
+  /** The build that freeze belongs to; null for a stream's own override. Optional:
+   *  links made before it existed omit it, and the payload version didn't move. */
+  freezeBuild?: string | null;
   /** The sprint underway, by name. */
   activeSprint: string | null;
   /** Every sprint on the calendar has ended — a team with nothing scheduled ahead.
@@ -49,7 +55,7 @@ export interface PlanDigest {
    *  across every ended, observed sprint. Nulls when none was observed. */
   commitment: { lastPct: number | null; lastSprint: string | null; meanPct: number | null; observed: number };
   velocity: { pct: number | null; verdict: VelocityAttainment['verdict'] };
-  /** Points added after streams declared their scope complete (scopeChange). */
+  /** Points added after streams settled their scope (scopeChange). */
   grownPts: number;
   /** Whether any stream ever declared complete — without it, 0 growth means nothing. */
   everDeclared: boolean;
@@ -92,6 +98,8 @@ export function planDigest(release: Plan, team: Roster | undefined, items: WorkI
   const active = release.sprints.find((sp) => sp.startISO <= today && today <= sp.endISO) ?? null;
   const endISO = release.sprints.at(-1)?.endISO ?? null;
 
+  const nextFreeze = upcomingFreezes(release, (wsId) => assessment.byId.get(wsId)!.health.openCount > 0, today)[0];
+
   const attention: Attention[] = [];
   if (atRisk > 0) attention.push('at-risk');
   if (missedTarget > 0) attention.push('missed-target');
@@ -105,7 +113,8 @@ export function planDigest(release: Plan, team: Roster | undefined, items: WorkI
     teamId: release.id,
     name: release.name,
     endISO,
-    freezeISO: effectiveCodeFreeze(release),
+    freezeISO: nextFreeze?.dateISO ?? null,
+    freezeBuild: nextFreeze?.build ?? null,
     activeSprint: active ? active.name : null,
     finished: endISO !== null && endISO < today,
     totalPts: health.totalPts,

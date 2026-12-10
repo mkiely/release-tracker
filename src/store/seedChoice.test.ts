@@ -62,9 +62,10 @@ describe('migrateToTeams', () => {
       name: 'Core',
       velocity: 30,
       sprints: only.sprints,
-      workStreams: only.workStreams,
-      codeFreezeISO: '2026-05-01',
     });
+    // A team has no plan-wide freeze: the release's lands on its streams.
+    expect(out.teams[0]).not.toHaveProperty('codeFreezeISO');
+    expect(out.teams[0].workStreams).toEqual(only.workStreams.map((ws) => ({ ...ws, codeFreezeISO: '2026-05-01' })));
     // Stream and sprint ids are the release's own, so the item's refs still resolve.
     const { releaseId: _releaseId, ...fields } = item;
     expect(out.items).toEqual([{ ...fields, teamId: 'team_core' }]);

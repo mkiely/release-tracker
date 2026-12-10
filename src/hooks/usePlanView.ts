@@ -15,7 +15,7 @@ import type { FacetGroup } from '../lib/facets';
 import { useFacetSelections } from './useFacets';
 import { useApp } from '../app-context';
 import { dOf, fmtShort, todayISO } from '../lib/dates';
-import { activeSprint, streamDeadlines, sprintEventChips, effectiveCodeFreeze, reservationBalance, sprintVel, statusSegs, sumPoints, velocityAttainment, type EventChip, type StreamForecast, type StreamHealth, type StreamRunway, type VelocityAttainment } from '../lib/derive';
+import { activeSprint, sprintEventChips, upcomingFreezes, reservationBalance, sprintVel, statusSegs, sumPoints, velocityAttainment, type EventChip, type FreezeGroup, type StreamForecast, type StreamHealth, type StreamRunway, type VelocityAttainment } from '../lib/derive';
 import { assessStreams } from '../lib/streamAssessment';
 import { sortStreams } from '../lib/streamOrder';
 import { freezeChipModal } from './freezeChipModal';
@@ -151,7 +151,7 @@ export interface ReleaseViewProps {
   /** How many visible streams are firing the planning-runway under-planned alarm.
    *  Feeds the Metrics chip's at-a-glance status. */
   runwayAlarmCount: number;
-  /** A rebalancing suggestion when scope-complete streams hold reserved capacity that
+  /** A rebalancing suggestion when scope-settled streams hold reserved capacity that
    *  could cover at-risk streams' shortfall, else null. A SOFT signal — it does not
    *  count toward the Metrics chip's red issue tally. */
   reservationRebalance: string | null;
@@ -191,16 +191,11 @@ export interface ReleaseViewProps {
   onNewEvent: () => void;
   onNewStream: () => void;
   onOpenEvent: (eventId: string) => void;
-  /** Opens the release-level code-freeze editor. */
+  /** Opens the plan's freezes (read-only: builds are the connector's, overrides the streams'). */
   onEditCodeFreeze: () => void;
-  /** The release's effective code-freeze date, surfaced as a header readout rather
-   *  than hidden behind a command button (it's state the whole plan hangs off). */
-  codeFreezeISO: string;
-  /** The work streams overriding the release freeze with their own date. The readout
-   *  carries the count; naming them is what makes the override discoverable without
-   *  opening every stream in turn. */
-  /** Streams with a deadline of their own (override or build), earliest first. */
-  streamDeadlines: Array<{ id: string; name: string; dateISO: string; source: string }>;
+  /** The freezes still ahead for streams with work left, earliest first — the header
+   *  readout names the first and counts the rest. A team has no plan-wide freeze. */
+  upcomingFreezes: FreezeGroup[];
   onSync: () => void;
   onPush: () => void;
 }
@@ -316,8 +311,7 @@ export function usePlanView(): ReleaseViewProps | null {
   // The window: what the screen draws, not what anything computes over.
   const windowStart = windowStartIndex(r.sprints, today, keepEnded);
   const folded = r.sprints.slice(0, windowStart);
-  const windowStartISO = windowStart > 0 ? r.sprints[windowStart].startISO : null;
-  const shownStreams = partitionStreams(streams, items, r.sprints, windowStartISO);
+  const shownStreams = partitionStreams(r, streams, items, today);
 
   // The transpose of sprintRows: one row per work stream, lane = every sprint. The
   // verdicts come from the shared assessment so this screen, the metrics modal, the
@@ -476,8 +470,7 @@ export function usePlanView(): ReleaseViewProps | null {
     onNewStream: () => openModal({ type: 'stream', releaseId: id }),
     onOpenEvent: (eventId) => openModal(freezeChipModal(id, eventId)),
     onEditCodeFreeze: () => openModal({ type: 'codeFreeze', releaseId: id }),
-    codeFreezeISO: effectiveCodeFreeze(r),
-    streamDeadlines: streamDeadlines(r),
+    upcomingFreezes: upcomingFreezes(r, (wsId) => (assessment.byId.get(wsId)?.health.openCount ?? 0) > 0, today),
     onSync: () => onSync(id),
     onPush: () => onPush(id),
   };

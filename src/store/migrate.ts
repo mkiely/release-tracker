@@ -25,6 +25,7 @@ import { sprintVel } from '../lib/derive';
 import { buildSprintReading, isUnderway, sameReading } from '../lib/sprintReadings';
 import { blockedSinceFromReadings } from '../lib/sprintHistory';
 import { planOf, planOfRelease } from '../lib/plan';
+import { stampPlanFreeze } from '../lib/buildDeadline';
 
 /**
  * Read a field an older schema version carried but the current type no longer
@@ -54,7 +55,7 @@ export function migrate(persisted: PersistedState): AppState | null {
 
   // Through v33 the store was release-scoped; those steps live in migrateLegacy and
   // end at v34, the first team-scoped shape. Every step from v34 on reads AppState.
-  let s: AppState | null = persisted.version === 34 ? (persisted as unknown as AppState) : migrateLegacy(persisted);
+  let s: AppState | null = persisted.version >= 34 ? (persisted as unknown as AppState) : migrateLegacy(persisted);
   if (!s) return null;
 
   // v34 → v35: team sync. A stream's `build` meant "carried in from a prior
@@ -75,6 +76,22 @@ export function migrate(persisted: PersistedState): AppState | null {
         ...s.awaitingSeed,
         releases: s.awaitingSeed.releases.map((r) => ({ ...r, workStreams: r.workStreams.map(dropBuild) })),
       },
+    };
+  }
+
+  // v35 → v36: no plan-wide code freeze. A stream's deadline is its own override,
+  // else its target build's freeze, else the calendar's end. The team's
+  // transitional `codeFreezeISO` moves onto the streams that were reading it, as
+  // their override, so nothing they forecast against moves.
+  if (s.version === 35) {
+    const builds = s.builds;
+    s = {
+      ...s,
+      version: 36,
+      teams: s.teams.map((t) => {
+        const { codeFreezeISO, ...rest } = t as Team & { codeFreezeISO?: string | null };
+        return { ...rest, workStreams: stampPlanFreeze(t.workStreams, codeFreezeISO ?? null, builds) };
+      }),
     };
   }
 

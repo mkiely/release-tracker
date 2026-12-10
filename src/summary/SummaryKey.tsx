@@ -21,9 +21,11 @@ const DELIVERY: Array<[HealthVerdict, string]> = [
 const PLANNING: Array<[RunwayVerdict, string]> = [
   ['planned', 'Enough work is created to fill the engineers reserved for the stream.'],
   ['under-planned', 'Engineers are reserved but not enough work is written down to keep them busy. It is always on track for delivery, which is exactly why it needs its own flag.'],
-  ['over-reserved', 'Scope is declared complete and the reservation is larger than it needs. Engineers could move elsewhere.'],
+  ['over-reserved', 'Scope is settled and the reservation is larger than it needs. Engineers could move elsewhere.'],
   ['unplanned', 'Capacity is reserved against a stream with nothing created.'],
-  ['complete', 'No sprints remain before the freeze, so nothing is left to plan.'],
+  ['done', 'All its work is done and its freeze is still ahead. Its engineers are free now; it closes out when its build freezes.'],
+  ['complete', 'All its work is done and its freeze has passed: it shipped with its build.'],
+  ['past-deadline', 'No sprints remain before its freeze, and work is still open.'],
 ];
 
 function Row({ badge, children }: { badge: ReactNode; children: ReactNode }) {

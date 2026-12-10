@@ -98,7 +98,7 @@ export function planToTSV(
     // came from unless it's the release default. Surfaces the cutoff the
     // forecast/runway lines above are already computed against.
     const source = streamFreezeSource(release, ws ?? null);
-    const freezeLine = `Code freeze: ${fmtShort(effectiveStreamCodeFreeze(release, ws ?? null))}${source === 'release default' ? '' : ` (${source})`}`;
+    const freezeLine = `Code freeze: ${fmtShort(effectiveStreamCodeFreeze(release, ws ?? null))}${source === 'calendar end' ? '' : ` (${source})`}`;
 
     let forecastLine = `Forecast: ${forecast.verdict}`;
     if (forecast.verdict === 'at-risk') {

@@ -1007,3 +1007,44 @@ describe('migrate v34 → v35 (team sync drops WorkStream.build)', () => {
     expect(runMigrate({ ...current, version: SCHEMA_VERSION + 1 } as unknown as PersistedState)).toBeNull();
   });
 });
+
+describe('migrate v35 → v36 (no plan-wide code freeze)', () => {
+  // The team's transitional freeze moves onto the streams that were reading it — no
+  // override and no dated target — as their own override, so no deadline moves.
+  const v35 = (codeFreezeISO: string | null): PersistedState => {
+    const st = aState({});
+    const team = {
+      ...st.teams[0],
+      codeFreezeISO,
+      workStreams: [
+        aStream({ id: 'none', name: 'No target' }),
+        aStream({ id: 'dated', name: 'Dated', targetBuild: '9.1' }),
+        aStream({ id: 'undated', name: 'Undated', targetBuild: '9.2' }),
+        aStream({ id: 'unknown', name: 'Unknown', targetBuild: '8.0' }),
+        aStream({ id: 'own', name: 'Own', codeFreezeISO: '2026-04-20' }),
+      ],
+    };
+    return {
+      ...st,
+      version: 35,
+      teams: [team],
+      builds: [
+        { externalId: null, label: '9.1', freezeISO: '2026-05-08', retired: false },
+        { externalId: null, label: '9.2', freezeISO: null, retired: false },
+      ],
+    } as unknown as PersistedState;
+  };
+
+  it('stamps the freeze onto streams with no dated target and no override, and drops it from the team', () => {
+    const next = runMigrate(v35('2026-05-01'))!;
+    expect(next.version).toBe(SCHEMA_VERSION);
+    expect(next.teams[0]).not.toHaveProperty('codeFreezeISO');
+    const freezeOf = Object.fromEntries(next.teams[0].workStreams.map((ws) => [ws.id, ws.codeFreezeISO]));
+    expect(freezeOf).toEqual({ none: '2026-05-01', dated: undefined, undated: '2026-05-01', unknown: '2026-05-01', own: '2026-04-20' });
+  });
+
+  it('stamps nothing when the team had no freeze of its own (it defaulted to the calendar end)', () => {
+    const next = runMigrate(v35(null))!;
+    expect(next.teams[0].workStreams.filter((ws) => ws.codeFreezeISO != null).map((ws) => ws.id)).toEqual(['own']);
+  });
+});

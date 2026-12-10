@@ -150,9 +150,9 @@ describe('the scenarios it exists to cover', () => {
     expect(a.contention.totalRequired).toBe(counted.reduce((n, w) => n + (w.engineersRequired ?? 0), 0));
   });
 
-  it('a per-stream freeze override earlier than its deadline would be', () => {
+  it('a per-stream freeze override earlier than the 3.0 freeze the others aim at', () => {
     const ws = stream('Reporting & Analytics');
-    expect(ws.codeFreezeISO! < team.codeFreezeISO!).toBe(true);
+    expect(ws.codeFreezeISO! < s.builds.find((b) => b.label === 'Halcyon 3.0')!.freezeISO!).toBe(true);
   });
 
   it('a single late item, for the timeline bar minimum width', () => {

@@ -73,12 +73,12 @@ export function LaneHistoryCell({ history, onOpen }: { history: LaneHistory; onO
   );
 }
 
-/** Finished streams whose work ended before the window (lib/planWindow). */
+/** Closed-out streams: every item done and their freeze passed (lib/planWindow). */
 export function CompletedStreamsFold({ count, open, onToggle, flush, children }: { count: number; open: boolean; onToggle: () => void; flush?: boolean; children?: ReactNode }) {
   return (
     <Fold
       label="Completed streams"
-      meta={`${count} finished before the sprints in view`}
+      meta={`${count} closed out: work done, freeze passed`}
       open={open}
       onToggle={onToggle}
       flush={flush}

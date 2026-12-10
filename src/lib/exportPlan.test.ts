@@ -3,6 +3,7 @@ import { planToTSV } from './exportPlan';
 import { scopeStreamIds } from './exportScope';
 import { aState, aRelease, aSprint, aStream, anItem } from '../test/factories';
 import type { AppState, Release, WorkItem } from '../types';
+import { fmtShort } from './dates';
 
 // Sprint 1: Apr 13 – Apr 26, Sprint 2: Apr 27 – May 10 (contiguous 14-day ranges).
 const SPRINT_DATES: Record<number, [string, string]> = {
@@ -150,10 +151,9 @@ describe('planToTSV', () => {
     expect(cellLines[5]).toMatch(/^Runway:/);
   });
 
-  it('freeze line inherits the release freeze, and flags a per-stream override', () => {
+  it('freeze line falls to the calendar end untagged, and flags a per-stream override', () => {
     const s = state([item({ workStreamId: 'ws1' }), item({ workStreamId: 'ws2' })]);
     const team = s.teams[0];
-    team.codeFreezeISO = '2026-04-20'; // release-wide freeze
     team.workStreams.find((w) => w.id === 'ws2')!.codeFreezeISO = '2026-04-15'; // Auth overrides earlier
 
     // Only the per-stream header lines use the "Code freeze: <date>" form (the Events
@@ -162,7 +162,7 @@ describe('planToTSV', () => {
       .split('\n')
       .filter((l) => l.startsWith('Code freeze:'));
 
-    expect(freezeLines).toContain('Code freeze: Apr 20'); // Payments inherits, no tag
+    expect(freezeLines).toContain(`Code freeze: ${fmtShort(team.sprints.at(-1)!.endISO)}`); // Payments: calendar end, no tag
     expect(freezeLines).toContain('Code freeze: Apr 15 (stream override)'); // Auth override
   });
 

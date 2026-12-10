@@ -41,7 +41,7 @@ export function PortfolioSummaryView({
       <span className={styles.caption}>
         A point-in-time snapshot; it does not update on its own. Commitment, overbooked sprints and scope growth come from
         what was recorded while each sprint ran — a dash means nothing was. Scope growth counts only work added after a
-        stream declared its scope complete. A team opens here when its own summary link has been opened on this device.
+        stream settled its scope. A team opens here when its own summary link has been opened on this device.
       </span>
     </>
   );

@@ -522,10 +522,10 @@ describe('buildSnapshot — timeline segments', () => {
   });
 
   it('carries each stream\'s effective freeze, honouring a per-stream override', () => {
-    const r = release({ codeFreezeISO: '2026-05-05' });
+    const r = release();
     r.workStreams[1] = aStream({ id: 'ws_auth', name: 'Auth', externalId: 'EPIC-2', codeFreezeISO: '2026-04-20' });
     const snap = buildSnapshot(r, team(), [], { now: NOW });
-    expect(snap.streams.find((s) => s.name === 'Payments')!.freezeISO).toBe('2026-05-05');
+    expect(snap.streams.find((s) => s.name === 'Payments')!.freezeISO).toBe(r.sprints.at(-1)!.endISO);
     expect(snap.streams.find((s) => s.name === 'Auth')!.freezeISO).toBe('2026-04-20');
   });
 

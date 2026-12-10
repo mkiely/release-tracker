@@ -213,7 +213,7 @@ export function carryOver(release: Plan, items: WorkItem[], today: string = toda
 // scopeChange is the judgement. Points appearing in the record are not all growth:
 // a team writing tickets as it goes (which the runway metric asks for) produces the
 // same rising total as one taking on new work. What separates them is whether the
-// stream had declared its scope complete when the points arrived. Before that,
+// stream had settled its scope when the points arrived. Before that,
 // new points are planning progress; after it, they are growth. A single "scope
 // grew N%" figure blurred the two and, on a release planned progressively, read as
 // runaway creep — so there is deliberately no release-wide percentage here.
@@ -257,12 +257,12 @@ export function scopeSeries(release: Plan, workStreamId?: string | null): Sprint
 
 export interface StreamScopeChange {
   workStreamId: string | null;
-  /** Net points written while the stream had not declared its scope complete. Can
+  /** Net points written while the stream had not settled its scope. Can
    *  be negative: tickets removed during planning are planning too. */
   planningPts: number;
-  /** Points that appeared after the stream declared its scope complete. */
+  /** Points that appeared after the stream settled its scope. */
   grownPts: number;
-  /** Points that disappeared after it declared its scope complete. */
+  /** Points that disappeared after it settled its scope. */
   cutPts: number;
 }
 

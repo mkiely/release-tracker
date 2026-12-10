@@ -106,12 +106,12 @@ describe('scopeChangeReadout', () => {
       grownPts: 8, cutPts: 1,
       byStream: [{ workStreamId: 'ws1', planningPts: 0, grownPts: 8, cutPts: 1 }],
     }), injection())!;
-    expect(out.growth).toBe('After streams declared their scope complete, scope grew by 8 pts (API +8) and was cut by 1 pt (API \u22121).');
+    expect(out.growth).toBe('After streams settled their scope, scope grew by 8 pts (API +8) and was cut by 1 pt (API \u22121).');
   });
 
   it('says why there is no growth when nothing was ever declared complete — not a clean bill', () => {
     expect(scopeChangeReadout(r, change({ everDeclared: false }), injection())!.growth).toBe(
-      'No stream has declared its scope complete yet, so every new ticket counts as planning, not growth.',
+      'No stream has settled its scope yet, so every new ticket counts as planning, not growth.',
     );
     expect(scopeChangeReadout(r, change(), injection())!.growth).toBe('No scope was added after a stream declared it complete.');
   });

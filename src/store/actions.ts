@@ -137,9 +137,6 @@ export interface Actions {
   /** Clear a team's plan — calendar, streams, events, connector and items — and keep
    *  its roster. What deleting a release from the home list now means. */
   deleteRelease: (id: string) => void;
-  /** Sets/clears the release's code check-in deadline. null = defaults to the last
-   *  sprint's endISO (see derive.effectiveCodeFreeze). */
-  setCodeFreeze: (releaseId: string, codeFreezeISO: string | null) => void;
   /** Set (or clear) a connector release's background auto-sync cadence. `minutes`
    *  <= 0 or null turns it off. No-op for Local releases in practice (they never sync). */
   setAutoSync: (releaseId: string, minutes: number | null) => void;
@@ -192,7 +189,6 @@ const emptyPlan = {
   workStreams: [],
   events: [],
   sprints: [],
-  codeFreezeISO: null,
   connector: null,
   sync: null,
   autoSyncMinutes: null,
@@ -330,12 +326,6 @@ export function createActions(ctx: ActionContext): Actions {
       commit((d) => {
         d.teams = d.teams.map((t) => (t.id === id ? { ...t, ...emptyPlan } : t));
         d.items = d.items.filter((i) => i.teamId !== id);
-      });
-    },
-
-    setCodeFreeze: (releaseId, codeFreezeISO) => {
-      commit((d) => {
-        d.teams = d.teams.map((r) => (r.id === releaseId ? { ...r, codeFreezeISO } : r));
       });
     },
 

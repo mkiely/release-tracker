@@ -16,7 +16,7 @@ export type AttrValue = string | number | boolean | null;
 export const WORKDAYS = 10;
 export const SPRINT_LEN_DAYS = 14;
 export const DEFAULT_SPRINT_COUNT = 8;
-export const SCHEMA_VERSION = 35;
+export const SCHEMA_VERSION = 36;
 
 /** Sync-time snapshot of a connector's vocabulary: its item-type catalog, its
  *  status vocabulary (native workflow states mapped to canonical categories),
@@ -78,11 +78,6 @@ export interface Team extends Roster {
   workStreams: WorkStream[];
   events: ReleaseEvent[];
   sprints: Sprint[];
-  /** TRANSITIONAL (Phase 1 of docs/team-timeline.md): the team's default code
-   *  check-in deadline, carried from the release it was seeded from. Phase 2 derives
-   *  deadlines from each stream's target build and removes this. null = defaults to
-   *  the last sprint's endISO (see derive.effectiveCodeFreeze). */
-  codeFreezeISO: string | null;
   connector: ReleaseConnector | null;
   sync: SyncStatus | null;
   /** Auto-sync cadence in minutes while the team's plan is open. null/absent = no
@@ -167,9 +162,10 @@ export interface WorkStream {
   /** Connector vocabulary values keyed by FieldSpec.key (see WorkItem.attributes).
    *  Absence means none. Connector-owned: external wins on sync. */
   attributes?: Record<string, AttrValue>;
-  /** App-owned enrichment: overrides the release's code freeze for this stream alone
-   *  (e.g. an infra stream that must lock down ahead of feature streams). null/unset =
-   *  inherits Release.codeFreezeISO. Survives connector sync. See derive.effectiveCodeFreeze. */
+  /** App-owned enrichment: this stream's own deadline, overriding its target build's
+   *  freeze (e.g. an infra stream that must lock down ahead of feature streams).
+   *  null/unset = its build's freeze, else the plan's calendar end. Survives connector
+   *  sync. See derive.effectiveStreamCodeFreeze. */
   codeFreezeISO?: string | null;
 }
 
@@ -299,6 +295,11 @@ export type Plan = Team & {
   /** Each stream's deadline from its target build, keyed by stream id; a stream with
    *  none is absent. Resolved from the build catalog, so derivations needn't take it. */
   buildDeadlines?: Readonly<Record<string, BuildDeadline>>;
+  /** Where the calendar ends for deadline purposes — the date a stream with no
+   *  deadline of its own plans against. Absent = the last sprint's end. Set only by
+   *  lib/planWindow `slicePlan`, so cutting the calendar for a snapshot doesn't move
+   *  deadlines that rest on its end. */
+  horizonISO?: string;
 };
 
 /**
@@ -315,11 +316,9 @@ export interface Release {
   workStreams: WorkStream[];
   events: ReleaseEvent[];
   sprints: Sprint[];
-  /** App-owned code check-in deadline. null = defaults to the last sprint's endISO
-   *  (no artificial cutoff). Feeds the capacity-fit forecast/burndown (see
-   *  derive.effectiveCodeFreeze) and renders as a critical-tone calendar chip on the
-   *  sprint whose range contains it. Individual work streams may override via
-   *  WorkStream.codeFreezeISO. */
+  /** The release's plan-wide code check-in deadline. null = the last sprint's end.
+   *  Carried onto the team at seeding, and since v36 onto its streams instead
+   *  (lib/buildDeadline `stampPlanFreeze`): a team has no plan-wide freeze. */
   codeFreezeISO: string | null;
   externalId: string | null;
   connector: ReleaseConnector | null;

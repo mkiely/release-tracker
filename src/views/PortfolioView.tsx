@@ -50,7 +50,7 @@ export function PortfolioView({ plans, teams, teamId, onBack, onSetTeam, onOpenP
         )}
         <p className={`t3 ${styles.caption}`}>
           Commitment, overbooked sprints and scope growth come from what was recorded while each sprint ran; a dash means
-          nothing was recorded. Scope growth counts only work added after a stream declared its scope complete.
+          nothing was recorded. Scope growth counts only work added after a stream settled its scope.
         </p>
       </div>
     </div>

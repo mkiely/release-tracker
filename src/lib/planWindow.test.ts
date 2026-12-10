@@ -35,28 +35,42 @@ describe('windowStartIndex', () => {
 });
 
 describe('partitionStreams', () => {
-  const windowStart = '2026-03-01'; // s3 onward in view
-  const streams = [aStream({ id: 'open' }), aStream({ id: 'oldDone' }), aStream({ id: 'recentDone' }), aStream({ id: 'empty' }), aStream({ id: 'undated' })];
+  // TODAY sits in s5 (May 1–14).
+  const streams = [
+    aStream({ id: 'open' }),
+    aStream({ id: 'oldDone' }),
+    aStream({ id: 'recentDone' }),
+    aStream({ id: 'empty' }),
+    aStream({ id: 'undated' }),
+    aStream({ id: 'buildAhead', targetBuild: '2.0' }),
+    aStream({ id: 'buildFrozen', targetBuild: '1.0' }),
+  ];
+  const plan = aPlan({
+    sprints,
+    workStreams: streams,
+    buildDeadlines: {
+      buildAhead: { dateISO: '2026-06-05', build: '2.0', missed: null },
+      buildFrozen: { dateISO: '2026-06-05', build: '2.0', missed: '1.0' },
+    },
+  });
   const items = [
     anItem({ workStreamId: 'open', sprintId: 's1', status: 'Complete' }),
     anItem({ workStreamId: 'open', sprintId: 's2', status: 'In Progress' }),
     anItem({ workStreamId: 'oldDone', sprintId: 's1', status: 'Complete' }),
     anItem({ workStreamId: 'oldDone', sprintId: 's2', status: 'Complete' }),
-    anItem({ workStreamId: 'recentDone', sprintId: 's2', status: 'Complete' }),
-    anItem({ workStreamId: 'recentDone', sprintId: 's3', status: 'Complete' }),
+    anItem({ workStreamId: 'recentDone', sprintId: 's4', status: 'Complete' }),
+    anItem({ workStreamId: 'recentDone', sprintId: 's5', status: 'Complete' }),
     anItem({ workStreamId: 'undated', sprintId: null, status: 'Complete' }),
+    anItem({ workStreamId: 'buildAhead', sprintId: 's2', status: 'Complete' }),
+    anItem({ workStreamId: 'buildFrozen', sprintId: 's2', status: 'Complete' }),
   ];
 
-  it('folds a finished stream whose last sprint ended before the window', () => {
-    const { shown, completed } = partitionStreams(streams, items, sprints, windowStart);
-    expect(completed.map((w) => w.id)).toEqual(['oldDone', 'undated']);
-    expect(shown.map((w) => w.id)).toEqual(['open', 'recentDone', 'empty']);
-  });
-
-  it('keeps every stream when nothing is folded', () => {
-    const { shown, completed } = partitionStreams(streams, items, sprints, null);
-    expect(shown).toHaveLength(5);
-    expect(completed).toEqual([]);
+  it('folds exactly the closed-out streams: done, and past their deadline', () => {
+    const { shown, completed } = partitionStreams(plan, streams, items, TODAY);
+    expect(completed.map((w) => w.id)).toEqual(['oldDone', 'undated', 'buildFrozen']);
+    // recentDone's last sprint is still running; buildAhead finished long ago but its
+    // build hasn't frozen, so it stays on the plan, closing out.
+    expect(shown.map((w) => w.id)).toEqual(['open', 'recentDone', 'empty', 'buildAhead']);
   });
 });
 

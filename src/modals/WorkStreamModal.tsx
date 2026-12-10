@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { type PlanningState } from '../types';
 import { fmtShort } from '../lib/dates';
-import { effectiveCodeFreeze } from '../lib/derive';
+import { effectiveStreamCodeFreeze, planEndISO, streamFreezeSource } from '../lib/derive';
 import { getActions, selPlan, useStore } from '../store/store';
 import { Icon } from '../components/Icon';
 import { Modal, PButton, PField, PInput } from '../components/primitives';
@@ -26,6 +26,10 @@ export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: strin
   const [planning, setPlanning] = useState<PlanningState>(existing ? existing.planningState : 'open');
   const [codeFreeze, setCodeFreeze] = useState(existing?.codeFreezeISO ?? '');
   const [muted, setMuted] = useState(existing ? existing.muted : false);
+  // What a blank override falls back to: the stream's target build's freeze, else the
+  // calendar's end. A new stream has no target yet, so it's the calendar's end.
+  const unpinned = existing && { ...existing, codeFreezeISO: null };
+  const inherits = r && (unpinned ? `${fmtShort(effectiveStreamCodeFreeze(r, unpinned))} (${streamFreezeSource(r, unpinned)})` : `${fmtShort(planEndISO(r))} (calendar end)`);
   const parseEngineers = (): number | null => {
     const n = Number(engineers);
     return engineers.trim() && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
@@ -92,7 +96,7 @@ export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: strin
       </PField>
       <PField
         label="Code freeze override"
-        hint={r ? `leave blank to inherit ${fmtShort(effectiveCodeFreeze(r))} from the release` : 'leave blank to use its target build’s freeze, else the plan’s'}
+        hint={inherits ? `leave blank to use ${inherits}` : 'leave blank to use its target build’s freeze, else the calendar’s end'}
       >
         <PInput
           type="date"
