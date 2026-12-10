@@ -21,7 +21,7 @@ import { todayISO } from './dates';
 import { hasPlan, planOf } from './plan';
 
 /** A reason a release needs a look, in the order a reader would raise them. */
-export type Attention = 'at-risk' | 'overbooked' | 'velocity-under' | 'chronic-carry-over' | 'long-blocked' | 'grew';
+export type Attention = 'at-risk' | 'missed-target' | 'overbooked' | 'velocity-under' | 'chronic-carry-over' | 'long-blocked' | 'grew';
 
 export interface ReleaseDigest {
   releaseId: string;
@@ -90,11 +90,13 @@ export function releaseDigest(release: Plan, team: Roster | undefined, items: Wo
   const blockedItems = counted.filter((i) => i.status === 'Blocked');
   const longBlocked = blockedItems.filter((i) => blockedAge(i, today)?.long).length;
   const atRisk = streams.filter((s) => s.verdict === 'at-risk').length;
+  const missedTarget = release.workStreams.filter((ws) => !ws.muted && assessment.byId.get(ws.id)!.forecast.missedTarget).length;
   const active = release.sprints.find((sp) => sp.startISO <= today && today <= sp.endISO) ?? null;
   const endISO = release.sprints.at(-1)?.endISO ?? null;
 
   const attention: Attention[] = [];
   if (atRisk > 0) attention.push('at-risk');
+  if (missedTarget > 0) attention.push('missed-target');
   if (assessment.contention.overAllocated) attention.push('overbooked');
   if (velocity.verdict === 'under') attention.push('velocity-under');
   if (chronic > 0) attention.push('chronic-carry-over');
@@ -149,7 +151,9 @@ export function portfolio(state: AppState, today: string = todayISO(), teamId: s
   // Every team with a plan to show; a bare roster has nothing to digest.
   const digests = state.teams
     .filter(hasPlan)
-    .map((t) => planOf(t, today))
+    // With the build catalog, as every plan screen resolves it: without it a stream
+    // aiming at a build would fall to the plan-wide freeze here and nowhere else.
+    .map((t) => planOf(t, today, state.builds))
     .filter((r) => teamId === null || r.id === teamId)
     .map((r) => releaseDigest(r, state.teams.find((t) => t.id === r.id), state.items.filter((i) => i.teamId === r.id), today));
 
@@ -171,6 +175,7 @@ export function portfolio(state: AppState, today: string = todayISO(), teamId: s
  *  and the summary viewer so the two can't word the same flag differently. */
 export const ATTENTION_LABEL: Record<Attention, string> = {
   'at-risk': 'Streams at risk',
+  'missed-target': 'Missed target build',
   overbooked: 'Team overbooked',
   'velocity-under': 'Velocity under plan',
   'chronic-carry-over': 'Chronic carry-over',

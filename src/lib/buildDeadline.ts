@@ -30,10 +30,13 @@ import { prefixGroup } from './facets';
 
 /** Where a stream's build deadline comes from. */
 export interface BuildDeadline {
-  /** The deadline, YYYY-MM-DD. */
-  dateISO: string;
-  /** The build whose freeze it is — the target, or the build tracked after a miss. */
-  build: string;
+  /** The deadline, YYYY-MM-DD; null when the target was missed and no later dated
+   *  build is left in its line — the miss is still a fact worth showing, but the
+   *  deadline falls to the plan-wide default. */
+  dateISO: string | null;
+  /** The build whose freeze it is — the target, or the build tracked after a miss;
+   *  null alongside a null date. */
+  build: string | null;
   /** The target build this stream missed, when `build` is the one after it. */
   missed: string | null;
 }
@@ -46,9 +49,9 @@ const isFrozen = (b: Build, today: string): boolean => b.retired || (b.freezeISO
 
 /**
  * The build deadline for a stream aiming at `targetBuild`, or null when there is none:
- * no target, a target the catalog doesn't know or hasn't dated, or a missed target
- * with no later dated build left in its line. Null sends the caller down the ladder
- * to the plan-wide default.
+ * no target, or a target the catalog doesn't know or hasn't dated. A missed target
+ * with no later dated build left in its line comes back with a null date, so the
+ * miss stays visible while the deadline falls to the plan-wide default.
  */
 export function buildDeadline(targetBuild: string | null, builds: readonly Build[], today: string): BuildDeadline | null {
   if (!targetBuild) return null;
@@ -62,7 +65,9 @@ export function buildDeadline(targetBuild: string | null, builds: readonly Build
   const next = builds
     .filter((b) => b !== target && lineOf(b.label) === line && b.freezeISO !== null && !isFrozen(b, today))
     .sort((a, b) => a.freezeISO!.localeCompare(b.freezeISO!))[0];
-  return next ? { dateISO: next.freezeISO!, build: next.label, missed: target.label } : null;
+  return next
+    ? { dateISO: next.freezeISO!, build: next.label, missed: target.label }
+    : { dateISO: null, build: null, missed: target.label };
 }
 
 /** Every stream's build deadline, keyed by stream id; streams with none are absent.

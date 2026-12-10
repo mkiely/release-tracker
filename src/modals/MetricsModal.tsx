@@ -16,7 +16,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Plan, Team, WorkItem } from '../types';
-import { blockedAge, reservationBalance, velocityAttainment, velocitySuggestion } from '../lib/derive';
+import { blockedAge, effectiveStreamCodeFreeze, reservationBalance, velocityAttainment, velocitySuggestion } from '../lib/derive';
 import { getActions, selPlan, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
@@ -25,7 +25,7 @@ import { SegmentedToggle } from '../components/SegmentedToggle';
 import { VelocityTrendChart } from '../components/Trend';
 import { RunwayBadge } from '../components/VerdictLine';
 import { assessRelease, assessStreams } from '../lib/streamAssessment';
-import { todayISO } from '../lib/dates';
+import { fmtShort, todayISO } from '../lib/dates';
 import { carryOver, historicContention, scopeChange, sprintInjection, sprintReview } from '../lib/sprintHistory';
 import { blockedAgeSentence, readingCaveats, scopeChangeReadout } from '../lib/historyReadouts';
 import { statusVars, warningVars } from '../components/statusVars';
@@ -161,18 +161,22 @@ function VelocitySection({ r, team, items }: SectionProps) {
 // ── Capacity / allocations ──────────────────────────────────────────────
 function CapacitySection({ r, team, items }: SectionProps) {
   const { openModal } = useApp();
-  const { ctx, contention, streams } = assessStreams(r, team, items);
+  const { ctx, contention, forward, streams } = assessStreams(r, team, items);
 
   // The rows behind `contention`: streams with remaining work and a declared
   // engineer need. Same predicate assessStreams used to compute it — listed here
-  // only to render the breakdown, never to recompute the total.
+  // only to render the breakdown, never to recompute the total. Each holds its
+  // engineers only to its own deadline, so each runs at its own staffing.
   const active = streams
     .flatMap((s) =>
-      s.ws != null && s.ws.engineersRequired != null && s.health.remainingPts > 0
-        ? [{ ws: s.ws, eng: s.ws.engineersRequired, remainingPts: s.health.remainingPts }]
+      s.ws != null && s.ws.engineersRequired != null && !s.muted && s.health.remainingPts > 0
+        ? [{ ws: s.ws, eng: s.ws.engineersRequired, remainingPts: s.health.remainingPts, untilISO: effectiveStreamCodeFreeze(r, s.ws), scale: s.contention.scale }]
         : [],
     )
     .sort((a, b) => b.eng - a.eng);
+  const scales = active.map((s) => s.scale);
+  const peak = forward.perSprint.find((s) => s.contention.totalRequired === contention.totalRequired);
+  const remaining = forward.perSprint.length;
   // Muted streams are informational, not this team's work (see WorkStream.muted).
   const awaiting = streams
     .filter((s) => s.ws != null && !s.muted && s.health.unpointedCount > 0)
@@ -187,14 +191,17 @@ function CapacitySection({ r, team, items }: SectionProps) {
       <div className={modalStyles.lede}>
         {isOver ? (
           <>
-            The active work streams collectively ask for <strong className="ink">{contention.totalRequired} engineers</strong>, but{' '}
-            {team ? team.name : 'the team'} has only <strong className="ink">{ctx.contributingCount} contributing</strong>
-            {over > 0 ? <> — over by <strong className="ink">{over}</strong>.</> : '.'} Everyone can't be on everything at once, so
-            each stream's <em>effective</em> staffing is scaled down and its forecast reflects that contention.
+            At their busiest{peak ? <> ({peak.sprint.name})</> : null}, the active work streams ask for{' '}
+            <strong className="ink">{contention.totalRequired} engineers</strong>, but {team ? team.name : 'the team'} has only{' '}
+            <strong className="ink">{ctx.contributingCount} contributing</strong>
+            {over > 0 ? <> — over by <strong className="ink">{over}</strong></> : null}. That holds in{' '}
+            <strong className="ink">{forward.overbookedSprints} of {remaining}</strong> remaining sprint{remaining === 1 ? '' : 's'}.
+            Each stream holds its engineers only until its own deadline, so its staffing is scaled down in the overbooked
+            sprints it works in, and its forecast reflects that.
           </>
         ) : (
           <>
-            The active work streams collectively ask for{' '}
+            At their busiest, the active work streams ask for{' '}
             <strong className="ink">{contention.totalRequired} engineer{contention.totalRequired === 1 ? '' : 's'}</strong>, and{' '}
             {team ? team.name : 'the team'} has <strong className="ink">{ctx.contributingCount} contributing</strong>
             {headroom > 0 ? <> — <strong className="ink">{headroom}</strong> to spare.</> : ' — fully allocated, with no contention.'} Each
@@ -208,11 +215,52 @@ function CapacitySection({ r, team, items }: SectionProps) {
         {active.length === 0 ? (
           <span className={modalStyles.noteBare}>No active streams have a configured engineer requirement.</span>
         ) : (
-          active.map((s) => <Row key={s.ws.id} k={s.ws.name} v={`${s.eng} eng · ${s.remainingPts} pts left`} />)
+          active.map((s) => (
+            <Row
+              key={s.ws.id}
+              k={s.ws.name}
+              v={`${s.eng} eng · ${s.remainingPts} pts left · until ${fmtShort(s.untilISO)}${s.scale < 0.995 ? ` · ${Math.round(s.scale * 100)}% staffed` : ''}`}
+            />
+          ))
         )}
         <hr className={`divider ${modalStyles.rule}`} />
-        <Row k="Total requested" v={`${contention.totalRequired} eng`} />
+        <Row k="Peak requested" v={`${contention.totalRequired} eng`} />
       </div>
+
+      {remaining > 0 && (
+        <div className={`card ${modalStyles.block}`}>
+          <span className={`tag ${modalStyles.blockLabel}`}>Allocation ahead</span>
+          <div className={modalStyles.ledeSm}>
+            {forward.overbookedSprints === 0
+              ? `Within capacity in all ${remaining} remaining sprint${remaining === 1 ? '' : 's'}.`
+              : `Overbooked in ${forward.overbookedSprints} of ${remaining} remaining sprint${remaining === 1 ? '' : 's'}.`}
+          </div>
+          <div className={styles.sprintStrip} role="group" aria-label="Allocation ahead, by sprint">
+            {forward.perSprint.map((s) => {
+              const idle = s.streamIds.length === 0;
+              const seg = idle
+                ? { bg: statusVars('Not Started').soft, fg: 'var(--rt-t3)' }
+                : s.contention.overAllocated
+                  ? { bg: statusVars('Blocked').soft, fg: statusVars('Blocked').text }
+                  : { bg: statusVars('Complete').soft, fg: statusVars('Complete').text };
+              return (
+                <div
+                  key={s.sprint.id}
+                  title={
+                    idle
+                      ? `${s.sprint.name} — no reserving stream works here`
+                      : `${s.sprint.name} — ${s.contention.totalRequired} reserved across ${s.streamIds.length} stream${s.streamIds.length === 1 ? '' : 's'}, ${ctx.contributingCount} contributing`
+                  }
+                  className={styles.sprintSeg}
+                  style={{ '--seg-bg': seg.bg, '--seg-fg': seg.fg } as CSSProperties}
+                >
+                  {s.contention.totalRequired}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {awaiting.length > 0 && (
         <div className={`card ${modalStyles.block}`}>
@@ -229,12 +277,20 @@ function CapacitySection({ r, team, items }: SectionProps) {
       <div className={`card ${modalStyles.block} ${modalStyles.blockRoomy}`}>
         <span className={`tag ${modalStyles.blockLabel}`}>The math</span>
         <Row k="Engineers available" v={`${ctx.contributingCount} contributing`} />
-        <Row k="Engineers requested" v={`${contention.totalRequired}`} />
+        <Row k="Peak requested" v={`${contention.totalRequired}`} />
         {isOver ? (
           <>
-            <Row k="Allocation factor" v={`${ctx.contributingCount} ÷ ${contention.totalRequired} = ×${contention.scale.toFixed(2)}`} />
+            <Row k="Tightest sprint" v={`${ctx.contributingCount} ÷ ${contention.totalRequired} = ×${contention.scale.toFixed(2)}`} />
             <hr className={`divider ${modalStyles.rule}`} />
-            <Row k="Effect" v={`each stream runs at ${Math.round(contention.scale * 100)}% staffing`} big />
+            <Row
+              k="Effect"
+              v={
+                scales.length && Math.max(...scales) - Math.min(...scales) >= 0.005
+                  ? `streams run at ${Math.round(Math.min(...scales) * 100)}–${Math.round(Math.max(...scales) * 100)}% staffing over their windows`
+                  : `each stream runs at ${Math.round((scales[0] ?? contention.scale) * 100)}% staffing`
+              }
+              big
+            />
           </>
         ) : (
           <>

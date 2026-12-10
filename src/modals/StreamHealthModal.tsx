@@ -38,8 +38,8 @@ export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: str
   // One assessment for the whole release, so this modal, the stream row that opened
   // it and the metrics tab can't disagree about the same stream.
   const assessment = assessStreams(r, team, items, { today });
-  const { contention } = assessment;
-  const { items: streamItems, health, ctx, forecast, runway } = assessment.byId.get(wsId)!;
+  // The stream's own contention: the sprints it works in, not the plan's peak.
+  const { items: streamItems, health, ctx, forecast, runway, contention } = assessment.byId.get(wsId)!;
   const v = verdictVars(forecast.verdict);
 
   const series = r.sprints.map((sp) => sumPoints(streamItems.filter((i) => i.sprintId === sp.id)));
@@ -166,7 +166,10 @@ export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: str
           <Row k="Per-engineer capacity" v={`${n1(ctx.perEngineerCap)} pts (over ${ctx.remainingSprintCount} sprint${ctx.remainingSprintCount !== 1 ? 's' : ''})`} />
           {forecast.contended ? (
             <>
-              <Row k="Team overbooked" v={`${contention.totalRequired} req / ${ctx.contributingCount} avail`} />
+              <Row
+                k="Team overbooked"
+                v={`${contention.totalRequired} req / ${ctx.contributingCount} avail${contention.overbooked ? ` · ${fmtShort(contention.overbooked.fromISO)} – ${fmtShort(contention.overbooked.toISO)}` : ''}`}
+              />
               <Row k="Effective engineers" v={`${ws.engineersRequired} × ${n1(contention.scale)} = ${n1(forecast.effectiveEngineers)}`} />
             </>
           ) : null}

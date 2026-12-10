@@ -1,6 +1,7 @@
 import type { ReleaseViewProps, StreamRowData } from '../hooks/usePlanView';
 import { CompletedStreamsFold } from '../components/Fold';
 import type { StreamHealth } from '../lib/derive';
+import { fmtShort } from '../lib/dates';
 import { SegBar } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
 import { TeamChrome } from '../components/TeamChrome';
@@ -146,7 +147,7 @@ function StreamRow({
 /** The release plan as a table, indexed by work stream: a row per stream against
  *  sprint columns, with the capacity-fit verdict and planning runway per row. */
 export function PlanStreamTable(props: ReleaseViewProps) {
-  const { release: r, streamRows, completedStreamRows, completedOpen, onToggleCompleted, onNavigateToStream, onNavigateToUnassigned, onOpenStreamHealth, onEditStream, overAllocated, engineersRequiredTotal, contributingCount } = props;
+  const { release: r, streamRows, completedStreamRows, completedOpen, onToggleCompleted, onNavigateToStream, onNavigateToUnassigned, onOpenStreamHealth, onEditStream, overAllocated, overbookedRange, engineersRequiredTotal, contributingCount } = props;
   const renderRow = (row: StreamRowData) => (
     <StreamRow
       key={row.ws ? row.ws.id : '__unassigned__'}
@@ -164,7 +165,8 @@ export function PlanStreamTable(props: ReleaseViewProps) {
           <div className={styles.allocNote}>
             <span className={styles.allocDot} />
             <span>
-              Team over-allocated — active streams need <strong>{engineersRequiredTotal}</strong> engineers but the team has{' '}
+              Team over-allocated{overbookedRange ? ` ${fmtShort(overbookedRange.fromISO)} – ${fmtShort(overbookedRange.toISO)}` : ''} —
+              active streams need up to <strong>{engineersRequiredTotal}</strong> engineers but the team has{' '}
               <strong>{contributingCount}</strong>. At-risk forecasts below account for this contention.
             </span>
           </div>

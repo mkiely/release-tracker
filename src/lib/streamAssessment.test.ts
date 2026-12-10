@@ -395,3 +395,27 @@ describe('missed target build in the why-line', () => {
     expect(s.forecast.summary).not.toContain('Missed');
   });
 });
+
+describe('missedTarget', () => {
+  const at = (bd: Plan['buildDeadlines'], status: 'Complete' | 'In Progress' = 'In Progress') => {
+    const r = aPlan({ workStreams: [aStream({ id: 'ws1', targetBuild: '264.2', engineersRequired: 1 })], buildDeadlines: bd });
+    return assessStreams(r, aTeamOf(4, 40), [anItem({ workStreamId: 'ws1', sprintId: 'sp1', status, points: 3 })], { today: '2026-04-15' }).byId.get('ws1')!.forecast;
+  };
+
+  it('names the missed build and the one tracked, leaving the verdict to the tracked deadline', () => {
+    const f = at({ ws1: { dateISO: '2026-05-10', build: '264.3', missed: '264.2' } });
+    expect(f.missedTarget).toEqual({ missed: '264.2', tracking: '264.3' });
+    expect(f.verdict).toBe('on-track');
+  });
+
+  it('keeps a miss with no later build in its line', () => {
+    const f = at({ ws1: { dateISO: null, build: null, missed: '264.2' } });
+    expect(f.missedTarget).toEqual({ missed: '264.2', tracking: null });
+    expect(f.summary).toMatch(/^Missed 264\.2, no next build · /);
+  });
+
+  it('is null on target, and once the work is done', () => {
+    expect(at({ ws1: { dateISO: '2026-05-10', build: '264.2', missed: null } }).missedTarget).toBeNull();
+    expect(at({ ws1: { dateISO: '2026-05-10', build: '264.3', missed: '264.2' } }, 'Complete').missedTarget).toBeNull();
+  });
+});

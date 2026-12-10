@@ -5,7 +5,7 @@
 // maths testable, and it's why `today` is a parameter throughout.
 
 import { STATUSES, type PlanningState, type Plan, type Sprint, type StatusSeg, type Roster, type WorkItem, type WorkStream } from '../types';
-import { between, dOf, todayISO, workdaysInRange } from './dates';
+import { between, dOf, fmtShort, todayISO, workdaysInRange } from './dates';
 
 /** Full capacity in person-days: contributing members × the sprint's actual business days. */
 export const fullCap = (team: Roster | undefined, sprint: Sprint): number =>
@@ -227,7 +227,8 @@ export const effectiveStreamCodeFreeze = (release: Plan, ws: WorkStream | null):
 export function streamFreezeSource(release: Plan, ws: WorkStream | null): string {
   if (ws?.codeFreezeISO != null) return 'stream override';
   const bd = ws ? release.buildDeadlines?.[ws.id] : undefined;
-  if (bd) return bd.missed ? `missed ${bd.missed}, tracking ${bd.build}` : `build ${bd.build}`;
+  if (bd?.dateISO != null) return bd.missed ? `missed ${bd.missed}, tracking ${bd.build}` : `build ${bd.build}`;
+  if (bd?.missed) return `missed ${bd.missed}, no next build`;
   return 'release default';
 }
 
@@ -420,6 +421,9 @@ export interface StreamContention {
   overAllocated: boolean;
   /** contributingCount / totalRequired when over-allocated, else 1. In (0, 1]. */
   scale: number;
+  /** From forwardContention: the first overbooked sprint's start to the last one's
+   *  end, so a reading can say WHEN. Absent for a single-moment reading. */
+  overbooked?: { fromISO: string; toISO: string };
 }
 
 /** Parallelism check: if the supplied streams collectively demand more engineers
@@ -432,6 +436,110 @@ export const streamContention = (activeEngineerCounts: number[], contributingCou
   const scale = overAllocated ? contributingCount / totalRequired : 1;
   return { totalRequired, overAllocated, scale };
 };
+
+// ── Contention over time ────────────────────────────────────────────────────
+// streamContention asks its question of one moment: add up the engineers the
+// supplied streams want, compare with the team. That was exact while every stream
+// shared one freeze — they all held their engineers over the same sprints. With a
+// deadline per stream it isn't: a stream freezing on Dec 12 doesn't take anyone
+// from January, yet a flat sum charges it against the whole calendar.
+//
+// So the question is asked per remaining sprint. A stream with work left holds its
+// engineers from the current sprint through the one its deadline falls in — the
+// same window its forecast already measures capacity over — and no further. Each
+// sprint gets its own scale; a stream's contention is those scales weighted by the
+// capacity each sprint gives it. When every deadline is the same, every sprint has
+// the same demand and this reduces to streamContention exactly.
+//
+// The hold ends at the deadline, not at a forecast finish: the finish depends on the
+// contention, so ending holds there would make each depend on the other.
+
+export interface SprintDemand {
+  sprint: Sprint;
+  /** Ids of the reserving streams whose window covers this sprint. */
+  streamIds: string[];
+  contention: StreamContention;
+}
+
+export interface ForwardContention {
+  /** One entry per remaining sprint (ending today or later), in calendar order. */
+  perSprint: SprintDemand[];
+  /** The plan-level reading: over-allocated when any remaining sprint is;
+   *  totalRequired and scale are the peak sprint's. */
+  plan: StreamContention;
+  overbookedSprints: number;
+}
+
+/** A stream that reserves engineers: its ask and the deadline its hold runs to. */
+export interface ContentionDemand {
+  id: string;
+  engineersRequired: number;
+  freezeISO: string;
+}
+
+/** Per-sprint contention from each stream's own window. `demands` are the streams
+ *  that compete (the caller's rule: reserved, not muted, work left). */
+export function forwardContention(
+  plan: Pick<Plan, 'sprints'>,
+  demands: ContentionDemand[],
+  contributingCount: number,
+  today: string = todayISO(),
+): ForwardContention {
+  const perSprint: SprintDemand[] = plan.sprints
+    .filter((sp) => sp.endISO >= today)
+    .map((sprint) => {
+      const holding = demands.filter((d) => sprint.startISO <= d.freezeISO);
+      return {
+        sprint,
+        streamIds: holding.map((d) => d.id),
+        contention: streamContention(holding.map((d) => d.engineersRequired), contributingCount),
+      };
+    });
+  const peak = perSprint.reduce<SprintDemand | null>(
+    (best, s) => (best == null || s.contention.totalRequired > best.contention.totalRequired ? s : best),
+    null,
+  );
+  const overbooked = perSprint.filter((s) => s.contention.overAllocated);
+  return {
+    perSprint,
+    plan: peak ? { ...peak.contention, overAllocated: overbooked.length > 0, overbooked: overbookedRange(overbooked) } : streamContention([], contributingCount),
+    overbookedSprints: overbooked.length,
+  };
+}
+
+const overbookedRange = (over: SprintDemand[]): StreamContention['overbooked'] =>
+  over.length ? { fromISO: over[0].sprint.startISO, toISO: over[over.length - 1].sprint.endISO } : undefined;
+
+/** The contention one stream works under: the sprints of its window (remaining, up
+ *  to its deadline), each sprint's scale weighted by the capacity that sprint gives
+ *  it — so effective capacity = engineersRequired × scale × perEngineerCap still
+ *  holds, and forecast and runway read the same figure. totalRequired is the peak
+ *  inside the window. A stream needn't be one of the demands (muted, Unassigned):
+ *  it reads the contention of the sprints it would work in. */
+export function contentionInWindow(
+  fc: ForwardContention,
+  team: Roster | undefined,
+  freezeISO: string,
+  contributingCount: number,
+): StreamContention {
+  const window = fc.perSprint.filter((s) => s.sprint.startISO <= freezeISO);
+  if (window.length === 0) return streamContention([], contributingCount);
+  let cap = 0;
+  let scaled = 0;
+  for (const s of window) {
+    const c = sprintVel(team, s.sprint, s.sprint.daysOff) * sprintFreezeFactor(s.sprint, freezeISO);
+    cap += c;
+    scaled += c * s.contention.scale;
+  }
+  const over = window.filter((s) => s.contention.overAllocated);
+  return {
+    totalRequired: Math.max(...window.map((s) => s.contention.totalRequired)),
+    overAllocated: over.length > 0,
+    // No capacity to weight by (velocity unset): the tightest sprint's scale.
+    scale: cap > 0 ? scaled / cap : Math.min(...window.map((s) => s.contention.scale)),
+    overbooked: overbookedRange(over),
+  };
+}
 
 export interface StreamForecast {
   verdict: HealthVerdict;
@@ -462,6 +570,12 @@ export interface StreamForecast {
   contended: boolean;
   /** Plain-language one-liner for the row + modal. */
   summary: string;
+  /** The stream's target build froze with work still open (lib/buildDeadline):
+   *  `tracking` is the build it now forecasts against, null when its line has none
+   *  left. Shown beside the verdict, not as one — "missed 264.2, on track for 264.3"
+   *  is a slip that is now safe. Set by assessStreams; streamForecast alone can't
+   *  know a stream's builds. */
+  missedTarget?: { missed: string; tracking: string | null } | null;
 }
 
 const r0 = (n: number) => Math.round(n);
@@ -543,7 +657,8 @@ export function streamForecast(
   // Open items the arithmetic above can't see. Appended to the live verdicts only: the
   // gates above already name the unestimated case themselves.
   const unpointedNote = health.unpointedCount > 0 ? ` \xb7 ${health.unpointedCount} open item${health.unpointedCount === 1 ? '' : 's'} not yet pointed` : '';
-  const overbook = contended ? ` \xb7 team overbooked (${contention.totalRequired} req / ${ctx.contributingCount} avail)` : '';
+  const when = contention.overbooked ? ` ${fmtShort(contention.overbooked.fromISO)} – ${fmtShort(contention.overbooked.toISO)}` : '';
+  const overbook = contended ? ` \xb7 team overbooked${when} (${contention.totalRequired} req / ${ctx.contributingCount} avail)` : '';
   let summary: string;
   if (strandedPts > EPS && remainingPts === 0) {
     // The freeze is behind us and everything left sits past it — the case that used to

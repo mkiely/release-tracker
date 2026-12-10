@@ -318,11 +318,11 @@ export interface BuildSnapshotOptions {
   visibleStreamIds?: ReadonlySet<string> | null;
 }
 
-/** Remove streamForecast's trailing "· team overbooked (N req / M avail)" clause.
+/** Remove streamForecast's trailing "· team overbooked [dates] (N req / M avail)" clause.
  *  The release capacity section states the over-allocation once, so repeating it on
  *  every stream's why-line is redundant. Matches the exact suffix derive.ts appends. */
 function stripOverbook(summary: string): string {
-  return summary.replace(/\s*·\s*team overbooked \([^)]*\)\s*$/, '');
+  return summary.replace(/\s*·\s*team overbooked[^(·]*\([^)]*\)\s*$/, '');
 }
 
 /** Likewise the "· N open items not yet pointed" clause: the status card states it on
@@ -485,8 +485,8 @@ export function buildSnapshot(
   const runwayAlarmCount = outStreams.filter((s) => s.runway.alarm).length;
 
   // Contending streams: those with a configured engineer count and work remaining —
-  // exactly the ones that feed streamContention above. effectiveEngineers reflects
-  // the scale-down when the release is over-allocated; verdict is the same chip the
+  // exactly the ones that feed the contention above. effectiveEngineers is the
+  // stream's own scale-down, over the sprints it works in (forwardContention); verdict is the same chip the
   // status card shows, surfaced here for the above-the-fold capacity table.
   const activeStreams = computed
     .filter((c) => c.ws && c.ws.engineersRequired != null && c.health.remainingPts > 0)
@@ -494,7 +494,7 @@ export function buildSnapshot(
       name: c.ws!.name,
       engineersRequired: c.ws!.engineersRequired!,
       remainingPts: c.health.remainingPts,
-      effectiveEngineers: Math.round(c.ws!.engineersRequired! * contention.scale * 10) / 10,
+      effectiveEngineers: Math.round(c.forecast.effectiveEngineers * 10) / 10,
       verdict: c.forecast.verdict,
     }))
     .sort((a, b) => b.engineersRequired - a.engineersRequired);
