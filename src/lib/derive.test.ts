@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
+import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamDeadlines, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
 import { addDays, buildSprints, todayISO, workdaysInRange } from './dates';
 import { buildSprintReading } from './sprintReadings';
-import { aRelease, aSprint, aStream, aTeamOf, anEvent, anItem } from '../test/factories';
-import type { Release, Sprint, Roster, WorkItem, WorkStream } from '../types';
+import { aPlan, aRoster, aSprint, aStream, aTeamOf, anEvent, anItem } from '../test/factories';
+import type { Plan, Sprint, Roster, WorkItem, WorkStream } from '../types';
 
 const team = (members: number, velocity: number): Roster => aTeamOf(members, velocity);
 
@@ -85,11 +85,8 @@ describe('sprintVel', () => {
 });
 
 describe('eventsIn', () => {
-  const release = (): Release => ({
-    id: 'r',
-    name: 'R',
-    startISO: '2026-04-13',
-    teamId: 't',
+  const release = (): Plan => ({
+    ...aRoster({ id: 'r', name: 'R' }),
     workStreams: [],
     events: [
       { id: 'e3', label: 'C', dateISO: '2026-04-25', externalId: null },
@@ -120,9 +117,9 @@ describe('eventsIn', () => {
 });
 
 describe('sprintEventChips', () => {
-  // Sprint 1 = Apr 13–26, Sprint 2 = Apr 27–May 10 (aRelease's default pair).
-  const withStreams = (streams: WorkStream[], codeFreezeISO: string | null = null): Release =>
-    aRelease({ workStreams: streams, codeFreezeISO, events: [anEvent({ id: 'ev1', label: 'Design review', dateISO: '2026-04-20' })] });
+  // Sprint 1 = Apr 13–26, Sprint 2 = Apr 27–May 10 (aPlan's default pair).
+  const withStreams = (streams: WorkStream[], codeFreezeISO: string | null = null): Plan =>
+    aPlan({ workStreams: streams, codeFreezeISO, events: [anEvent({ id: 'ev1', label: 'Design review', dateISO: '2026-04-20' })] });
 
   it('synthesizes the release freeze chip in the sprint that contains it', () => {
     const r = withStreams([], '2026-04-24');
@@ -162,7 +159,7 @@ describe('sprintEventChips', () => {
 
 describe('parseFreezeChipId', () => {
   it('round-trips the ids sprintEventChips emits', () => {
-    const r = aRelease({
+    const r = aPlan({
       workStreams: [aStream({ id: 'ws_7', name: 'API', codeFreezeISO: '2026-04-16' })],
       codeFreezeISO: '2026-04-24',
       events: [anEvent({ id: 'ev1', dateISO: '2026-04-20' })],
@@ -176,7 +173,7 @@ describe('parseFreezeChipId', () => {
 
 describe('freezeOverrides', () => {
   it('names the overriding streams, earliest first, and skips inheritors', () => {
-    const r = aRelease({
+    const r = aPlan({
       workStreams: [
         aStream({ id: 'ws1', name: 'API', codeFreezeISO: '2026-05-04' }),
         aStream({ id: 'ws2', name: 'Inherits', codeFreezeISO: null }),
@@ -190,15 +187,15 @@ describe('freezeOverrides', () => {
   });
 
   it('is empty when every stream inherits the release freeze', () => {
-    expect(freezeOverrides(aRelease())).toEqual([]);
+    expect(freezeOverrides(aPlan())).toEqual([]);
   });
 });
 
 describe('activeSprint', () => {
   // Build a release whose sprints bracket today so tests don't depend on the
   // calendar date they run on. todayISO() and addDays() are pure utilities.
-  const makeRelease = (sprints: Sprint[]): Release =>
-    aRelease({ id: 'r', teamId: 't', startISO: sprints[0]?.startISO ?? '2026-01-01', workStreams: [], sprints });
+  const makeRelease = (sprints: Sprint[]): Plan =>
+    aPlan({ id: 'r', workStreams: [], sprints });
 
   it('returns the sprint whose window contains today', () => {
     const today = todayISO();
@@ -385,13 +382,13 @@ describe('streamHealth', () => {
 describe('forward capacity-fit health', () => {
   // A calendar-relative release: one fully-past sprint, the active sprint, and two
   // future sprints. With daysOff 0, sprintVel == velocity, so capacity is exact.
-  const calRelease = (): Release => {
+  const calRelease = (): Plan => {
     const today = todayISO();
     const past: Sprint = aSprint({ id: 'p', name: 'P', startISO: addDays(today, -28), endISO: addDays(today, -15) });
     const active: Sprint = aSprint({ id: 'a', name: 'A', startISO: addDays(today, -5), endISO: addDays(today, 9) });
     const f1: Sprint = aSprint({ id: 'f1', name: 'F1', startISO: addDays(today, 10), endISO: addDays(today, 23) });
     const f2: Sprint = aSprint({ id: 'f2', name: 'F2', startISO: addDays(today, 24), endISO: addDays(today, 37) });
-    return { id: 'r', name: 'R', startISO: past.startISO, teamId: 't', workStreams: [], events: [], sprints: [past, active, f1, f2], codeFreezeISO: null, externalId: null, connector: null, sync: null, sprintLengthDays: 14 };
+    return aPlan({ id: 'r', name: 'R', workStreams: [], events: [], sprints: [past, active, f1, f2], codeFreezeISO: null });
   };
 
   const hp = (remainingPts: number, itemCount = 1): StreamHealth => ({ itemCount, totalPts: remainingPts, donePts: 0, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 });
@@ -423,8 +420,8 @@ describe('forward capacity-fit health', () => {
     // Fixed-date sprints (not today-relative) so proration math is deterministic.
     const sp1 = sprint('2026-04-13', '2026-04-26'); // Mon–Sun, 10 business days
     const sp2 = sprint('2026-04-27', '2026-05-10'); // Mon–Sun, 10 business days
-    const freezeRelease = (codeFreezeISO: string | null): Release => ({
-      id: 'r', name: 'R', startISO: sp1.startISO, teamId: 't',
+    const freezeRelease = (codeFreezeISO: string | null): Plan => ({
+      ...aRoster({ id: 'r', name: 'R' }),
       workStreams: [], events: [], sprints: [sp1, sp2], codeFreezeISO,
       externalId: null, connector: null, sync: null, sprintLengthDays: 14,
     });
@@ -903,10 +900,9 @@ describe('buildSprints length', () => {
 describe('releaseLedger', () => {
   // One fully-past sprint, the active one, and two future — the same shape the
   // forward capacity tests use, so the two readings can be compared directly.
-  const calRelease = (over: Partial<Release> = {}): Release => {
+  const calRelease = (over: Partial<Plan> = {}): Plan => {
     const today = todayISO();
-    return aRelease({
-      startISO: addDays(today, -28),
+    return aPlan({
       workStreams: [],
       sprints: [
         aSprint({ id: 'p', name: 'P', startISO: addDays(today, -28), endISO: addDays(today, -15) }),
@@ -962,9 +958,9 @@ describe('releaseLedger', () => {
 describe('velocityAttainment', () => {
   const today = todayISO();
   // Two elapsed sprints + one active. daysOff 0 so sprintVel == team velocity.
-  const mkRelease = (): Release => ({
-    id: 'r', name: 'R', startISO: addDays(today, -42), teamId: 't',
-    workStreams: [], events: [], externalId: null, connector: null, sync: null,
+  const mkRelease = (): Plan => ({
+    ...aRoster({ id: 'r', name: 'R' }),
+    workStreams: [], events: [], connector: null, sync: null,
     sprints: [
       aSprint({ id: 'e1', name: 'Sprint 1', startISO: addDays(today, -42), endISO: addDays(today, -29) }),
       aSprint({ id: 'e2', name: 'Sprint 2', startISO: addDays(today, -28), endISO: addDays(today, -15) }),
@@ -972,7 +968,7 @@ describe('velocityAttainment', () => {
     ],
     codeFreezeISO: null,
     sprintLengthDays: 14,
-  } as Release);
+  } as Plan);
 
   const item = (sprintId: string, status: WorkItem['status'], points: number): WorkItem =>
     anItem({ teamId: 'r', workStreamId: null, sprintId, key: 'K', subject: 's', status, points });
@@ -1001,7 +997,7 @@ describe('velocityAttainment', () => {
   });
 
   it('reports none when no sprint has elapsed', () => {
-    const r: Release = { ...mkRelease(), sprints: [
+    const r: Plan = { ...mkRelease(), sprints: [
       aSprint({ id: 'a', name: 'Sprint 1', startISO: addDays(today, -5), endISO: addDays(today, 9) }),
     ] };
     const v = velocityAttainment(r, team(1, 40), [], today);
@@ -1056,16 +1052,16 @@ describe('plannedVel', () => {
 
 describe('velocitySuggestion', () => {
   const today = todayISO();
-  const mkRelease = (): Release => ({
-    id: 'r', name: 'R', startISO: addDays(today, -56), teamId: 't',
-    workStreams: [], events: [], codeFreezeISO: null, externalId: null, connector: null, sync: null, sprintLengthDays: 14,
+  const mkRelease = (): Plan => ({
+    ...aRoster({ id: 'r', name: 'R' }),
+    workStreams: [], events: [], codeFreezeISO: null, connector: null, sync: null, sprintLengthDays: 14,
     sprints: [
       aSprint({ id: 'e1', name: 'S1', startISO: addDays(today, -56), endISO: addDays(today, -43), plannedVelocity: 40 }),
       aSprint({ id: 'e2', name: 'S2', startISO: addDays(today, -42), endISO: addDays(today, -29), plannedVelocity: 40 }),
       aSprint({ id: 'e3', name: 'S3', startISO: addDays(today, -28), endISO: addDays(today, -15), plannedVelocity: 40 }),
       aSprint({ id: 'a', name: 'S4', startISO: addDays(today, -5), endISO: addDays(today, 9) }),
     ],
-  } as Release);
+  } as Plan);
   const item = (sprintId: string, points: number): WorkItem =>
     anItem({ teamId: 'r', workStreamId: null, sprintId, status: 'Complete', points });
 
@@ -1097,7 +1093,7 @@ describe('velocitySuggestion', () => {
   });
 
   it('returns null when no sprint has elapsed', () => {
-    const r: Release = { ...mkRelease(), sprints: [
+    const r: Plan = { ...mkRelease(), sprints: [
       aSprint({ id: 'a', name: 'S1', startISO: addDays(today, -5), endISO: addDays(today, 9) }),
     ] };
     expect(velocitySuggestion(r, team(1, 40), [], 3, today)).toBeNull();
@@ -1108,11 +1104,11 @@ describe('deliveredPts — recorded closes', () => {
   const team = aTeamOf(3, 30);
   // sp1 ended 26 Apr; after it ended, an item left in it was finished.
   const AFTER = '2026-06-01';
-  const r = aRelease();
+  const r = aPlan();
   const sp1 = r.sprints[0];
   const done = anItem({ id: 'a', sprintId: 'sp1', points: 5, status: 'Complete' });
   const lateFinish = anItem({ id: 'b', sprintId: 'sp1', points: 8, status: 'Complete' });
-  const withClosing = (closeItems: WorkItem[]): Release => ({
+  const withClosing = (closeItems: WorkItem[]): Plan => ({
     ...r,
     sprints: r.sprints.map((sp) =>
       sp.id === 'sp1' ? { ...sp, closing: buildSprintReading(r, team, sp, closeItems, sp.endISO) } : sp,
@@ -1149,5 +1145,27 @@ describe('blockedAge', () => {
   it('is null for an item not Blocked, or Blocked but not yet seen', () => {
     expect(blockedAge({ status: 'In Progress', blockedSinceISO: '2026-04-13' }, '2026-04-20')).toBeNull();
     expect(blockedAge({ status: 'Blocked', blockedSinceISO: null }, '2026-04-20')).toBeNull();
+  });
+});
+
+describe('streamDeadlines', () => {
+  it('lists the streams whose deadline differs from the plan freeze, with its source, earliest first', () => {
+    const plan = aPlan({
+      codeFreezeISO: '2026-05-01',
+      workStreams: [
+        aStream({ id: 'same', name: 'Same', targetBuild: '1.0' }),
+        aStream({ id: 'build', name: 'Build', targetBuild: '1.1' }),
+        aStream({ id: 'own', name: 'Own', codeFreezeISO: '2026-04-20' }),
+        aStream({ id: 'none', name: 'None' }),
+      ],
+      buildDeadlines: {
+        same: { dateISO: '2026-05-01', build: '1.0', missed: null },
+        build: { dateISO: '2026-05-15', build: '1.1', missed: null },
+      },
+    });
+    expect(streamDeadlines(plan)).toEqual([
+      { id: 'own', name: 'Own', dateISO: '2026-04-20', source: 'stream override' },
+      { id: 'build', name: 'Build', dateISO: '2026-05-15', source: 'build 1.1' },
+    ]);
   });
 });

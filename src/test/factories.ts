@@ -20,6 +20,7 @@ import type {
   AppState,
   LegacyWorkItem,
   Member,
+  Plan,
   Release,
   ReleaseCatalog,
   Roster,
@@ -165,6 +166,30 @@ export function aRelease(over: Partial<Release> = {}): Release {
     sprintLengthDays: 14,
     ...over,
   };
+}
+
+/** A team's plan, as derivations and screens read it ({@link Plan}): the default
+ *  roster on {@link aRelease}'s calendar. */
+export function aPlan(over: Partial<Plan> = {}): Plan {
+  const r = aRelease();
+  return {
+    ...aRoster({ id: r.id }),
+    name: r.name,
+    workStreams: r.workStreams,
+    events: r.events,
+    sprints: r.sprints,
+    codeFreezeISO: null,
+    connector: null,
+    sync: null,
+    catalog: null,
+    sprintLengthDays: 14,
+    ...over,
+  };
+}
+
+/** The same plan bound to a connector. */
+export function aConnectorPlan(over: Partial<Plan> = {}): Plan {
+  return aPlan({ connector: { type: 'acme', config: {} }, ...over });
 }
 
 /** The same release bound to a connector — the shape sync, push and share tests

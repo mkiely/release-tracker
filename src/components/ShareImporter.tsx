@@ -5,6 +5,7 @@
 // Rendered once inside AppProvider. The `#share=` value is always stripped from
 // the URL after handling so a reload doesn't re-prompt or re-import.
 
+import { planPath } from '../lib/routes';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getActions } from '../store/store';
@@ -50,7 +51,7 @@ export function ShareImporter() {
         payload,
         onConfirm: () => {
           const r = getActions().importSharedRelease(payload);
-          navigate(`/releases/${r.id}`);
+          navigate(planPath(r.id));
           notify('Release loaded — click Sync to fetch its data');
         },
       });

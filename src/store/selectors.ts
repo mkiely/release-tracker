@@ -2,7 +2,7 @@
 // `useStore(...)` selector (reactive) and against a plain snapshot (tests, async
 // flows) alike — there is no separate "read the store outside React" path.
 
-import type { AppState, Build, Release, Team, WorkItem } from '../types';
+import type { AppState, Build, Plan, Team, WorkItem } from '../types';
 import { hasPlan, planOf } from '../lib/plan';
 import { todayISO } from '../lib/dates';
 
@@ -13,15 +13,15 @@ export const selTeam = (s: AppState, id: string | undefined): Team | undefined =
 export { planOf };
 
 // Memoised per team object: the store replaces a team only when it changes, so the
-// view keeps a stable identity across renders, and a `useStore(selRelease)` doesn't
+// view keeps a stable identity across renders, and a `useStore(selPlan)` doesn't
 // see a new object (and re-render) on every unrelated store update. The view also
 // depends on the build catalog (stream deadlines) and on the date (a build freezing
 // overnight moves a missed stream to the next build), so either changing rebuilds it.
-const plans = new WeakMap<Team, { builds: readonly Build[]; today: string; plan: Release }>();
+const plans = new WeakMap<Team, { builds: readonly Build[]; today: string; plan: Plan }>();
 
 /** The plan of the team with this id, as a release view; undefined when there is
  *  no such team. */
-export const selRelease = (s: AppState, id: string | undefined): Release | undefined => {
+export const selPlan = (s: AppState, id: string | undefined): Plan | undefined => {
   const team = selTeam(s, id);
   if (!team) return undefined;
   const today = todayISO();
@@ -34,8 +34,8 @@ export const selRelease = (s: AppState, id: string | undefined): Release | undef
 
 /** Every team that has a plan to show (see lib/plan `hasPlan`), as release views, in
  *  team order. */
-export const selReleases = (s: AppState): Release[] =>
-  s.teams.filter(hasPlan).map((t) => selRelease(s, t.id)!);
+export const selPlans = (s: AppState): Plan[] =>
+  s.teams.filter(hasPlan).map((t) => selPlan(s, t.id)!);
 
 /** Every work item on a team's plan. */
 export const selItemsFor = (s: AppState, teamId: string): WorkItem[] =>

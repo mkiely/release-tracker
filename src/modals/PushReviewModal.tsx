@@ -3,7 +3,7 @@
 
 import { useState, type CSSProperties } from 'react';
 import { type AttrValue } from '../types';
-import { getActions, selItemsFor, selRelease, selTeam, useStore } from '../store/store';
+import { getActions, selItemsFor, selPlan, selTeam, useStore } from '../store/store';
 import { buildPushPreview, refDisplayName, type PushItemPreview } from '../sync/push';
 import { htmlToText } from '../lib/htmlNormalize';
 import { displayValue } from '../components/fields/registry';
@@ -31,9 +31,9 @@ export function PushReviewModal({
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
 }) {
-  const r = useStore((s) => selRelease(s, releaseId));
+  const r = useStore((s) => selPlan(s, releaseId));
   const items = useStore((s) => selItemsFor(s, releaseId));
-  const team = useStore((s) => selTeam(s, selRelease(s, releaseId)?.teamId));
+  const team = useStore((s) => selTeam(s, selPlan(s, releaseId)?.id));
   const meta = useConnectorMeta(r?.connector?.type);
   const [busy, setBusy] = useState(false);
 

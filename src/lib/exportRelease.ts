@@ -57,7 +57,7 @@ export function releaseToTSV(
   const release = planById(state, releaseId);
   if (!release) return '';
 
-  const team = state.teams.find((t) => t.id === release.teamId);
+  const team = state.teams.find((t) => t.id === release.id);
   const sprints = [...release.sprints].sort((a, b) => a.startISO.localeCompare(b.startISO));
   const emptySprints = sprints.map(() => '');
 

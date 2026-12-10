@@ -1,4 +1,4 @@
-import { selReleases } from '../store/selectors';
+import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { seed } from './seed';
 import { EDGE_CASE_NAMES, EDGE_CASE_OCCUPANCY, EDGE_TEAM_ID, buildEdgeCaseRelease } from './seedEdgeCases';
@@ -11,7 +11,7 @@ const built = () => buildEdgeCaseRelease(todayISO());
 describe('edge-case release', () => {
   it('ships in the seed, after the two demos', () => {
     const s = seed();
-    expect(selReleases(s).map((r) => r.id)).toEqual(['team_core', 'team_integrations', EDGE_TEAM_ID]);
+    expect(selPlans(s).map((r) => r.id)).toEqual(['team_core', 'team_integrations', EDGE_TEAM_ID]);
     expect(s.teams.some((t) => t.id === EDGE_TEAM_ID)).toBe(true);
   });
 
@@ -60,7 +60,7 @@ describe('edge-case release — the shapes it exists to cover', () => {
     // the export: the streams that still have work fit inside the team, and the
     // muted roll-up alone would blow through it.
     const s = seed();
-    const release = selReleases(s).find((r) => r.id === EDGE_TEAM_ID)!;
+    const release = selPlans(s).find((r) => r.id === EDGE_TEAM_ID)!;
     const team = s.teams.find((t) => t.id === EDGE_TEAM_ID)!;
     const items = s.items.filter((i) => i.teamId === EDGE_TEAM_ID);
     const contributing = team.members.filter((m) => !m.nonContributing).length;

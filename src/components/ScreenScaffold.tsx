@@ -5,7 +5,7 @@ import type { Crumb } from './Breadcrumb';
 /**
  * Generic screen shell: the full-viewport screen frame + the shared TopBar, an optional
  * toolbar strip beneath it, and the screen body. Per-screen chrome wrappers
- * (ReleaseChrome, etc.) fill the TopBar slots and toolbar; presenters supply
+ * (TeamChrome, etc.) fill the TopBar slots and toolbar; presenters supply
  * only the body via `children`. This is the seam that lets card/table — and the
  * sprint/stream axis — share one chrome instead of duplicating it per presenter.
  */

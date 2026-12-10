@@ -290,21 +290,25 @@ export interface SyncStatus {
 }
 
 /**
- * A release cycle: a team, a sprint schedule, and the work streams/events planned
- * across it.
- *
- * Since schema v34 this is a VIEW, not a stored record: store/selectors `planOf`
- * assembles it from a {@link Team}, with `id === teamId === team.id`, so every
- * derivation, hook and presenter written against a release keeps working while the
- * screens move to the team model (docs/team-timeline.md, Phase 1 → 3). It is also
- * exactly the shape releases were persisted in through v33, which is what the
- * migration and the seed-choice screen read.
+ * A team's plan as the screens and derivations read it: the {@link Team} (its
+ * calendar, streams, events, connector and roster) plus what depends on the org's
+ * build catalog and today's date, resolved once (lib/plan.ts `planOf`). Never
+ * stored; the store memoises one per team (store/selectors `selPlan`).
+ */
+export type Plan = Team & {
+  /** Each stream's deadline from its target build, keyed by stream id; a stream with
+   *  none is absent. Resolved from the build catalog, so derivations needn't take it. */
+  buildDeadlines?: Readonly<Record<string, BuildDeadline>>;
+};
+
+/**
+ * LEGACY: a release cycle as persisted through schema v33 — a team's sprint
+ * schedule, work streams and events for one release. Since v34 the team owns its
+ * plan ({@link Plan}); this shape survives for the migration, the seed-choice
+ * screen (releases parked until each team picks its seed), and the share/summary
+ * payloads until Phase 5 of docs/team-timeline.md redoes them.
  */
 export interface Release {
-  /** View-only (lib/plan.ts): each stream's deadline from its target build, keyed by
-   *  stream id; a stream with none is absent. Resolved once per view from the build
-   *  catalog, so derivations needn't take the catalog. Never stored. */
-  buildDeadlines?: Readonly<Record<string, BuildDeadline>>;
   id: string;
   name: string;
   startISO: string;
@@ -504,7 +508,7 @@ export interface AppState {
   meta: {
     lastSyncISO: string | null;
     /** Retired release id -> the team its plan moved to, so a link or bookmark to
-     *  `/releases/<old id>` still lands somewhere. Written by the seed choice. */
+     *  `/releases/<old id>` still lands somewhere (lib/routes `teamPathForReleasePath`). Written by the seed choice. */
     releaseRedirects?: Record<string, string>;
   };
   /** Present only between the v33 → v34 upgrade and the user's seed choice. While

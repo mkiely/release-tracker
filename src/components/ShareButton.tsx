@@ -2,7 +2,7 @@
 // configuration + local metadata (events, days off). Shown on every page within
 // a release. Hidden for Local releases, which have no connector to share.
 
-import type { Release } from '../types';
+import type { Plan } from '../types';
 import { buildShareUrl } from '../lib/shareRelease';
 import { MAX_URL_LENGTH } from '../lib/urlCodec';
 import { copyTextLazy } from '../lib/copyLink';
@@ -17,9 +17,9 @@ import { PButton } from './primitives';
  * standalone {@link ShareButton} and the grouped Share menu drive the same copy
  * flow instead of duplicating it.
  */
-export function useShareReleaseLink(release: Release): (() => void) | null {
+export function useShareReleaseLink(release: Plan): (() => void) | null {
   const { notify } = useApp();
-  const team = useStore((s) => selTeam(s, release.teamId));
+  const team = useStore((s) => selTeam(s, release.id));
   if (!release.connector) return null;
 
   return async () => {
@@ -50,7 +50,7 @@ export function useShareReleaseLink(release: Release): (() => void) | null {
   };
 }
 
-export function ShareButton({ release }: { release: Release }) {
+export function ShareButton({ release }: { release: Plan }) {
   const onShare = useShareReleaseLink(release);
   if (!onShare) return null;
 

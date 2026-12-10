@@ -3,7 +3,7 @@
 // 13); these checks make the test suite fail the moment the data model moves
 // without the doc moving with it.
 
-import { selReleases } from './store/selectors';
+import { selPlans } from './store/selectors';
 import { describe, expect, it } from 'vitest';
 import schema from './schema.json';
 import { SCHEMA_VERSION, STATUSES } from './types';
@@ -39,8 +39,10 @@ describe('schema.json stays in lockstep with the data model', () => {
       expectSubset(t, 'Team');
       for (const m of t.members) expectSubset(m, 'Member');
     }
-    for (const r of selReleases(s)) {
-      expectSubset(r, 'Release');
+    for (const r of selPlans(s)) {
+      // A plan is the team plus the Plan view's own fields.
+      const documented = new Set([...propsOf('Team'), ...propsOf('Plan')]);
+      for (const key of Object.keys(r)) expect([...documented], `schema.json Plan is missing "${key}"`).toContain(key);
       for (const ws of r.workStreams) expectSubset(ws, 'WorkStream');
       for (const sp of r.sprints) expectSubset(sp, 'Sprint');
       for (const ev of r.events) expectSubset(ev, 'Event');

@@ -1,4 +1,5 @@
 import type { HomeViewProps, ReleaseCardData } from '../hooks/useHomeView';
+import { planStartISO } from '../lib/plan';
 import { Brand, TopBar } from '../components/AppChrome';
 import { Icon } from '../components/Icon';
 import { Meter } from '../components/Badges';
@@ -64,7 +65,7 @@ function ReleaseCard({
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           {Icon.cal}
-          {fmtShort(r.startISO)}
+          {fmtShort(planStartISO(r))}
         </span>
       </div>
     </div>

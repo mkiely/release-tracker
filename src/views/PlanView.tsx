@@ -1,4 +1,5 @@
-import type { ReleaseViewProps, SprintRowData } from '../hooks/useReleaseView';
+import type { ReleaseViewProps, SprintRowData } from '../hooks/usePlanView';
+import { HistoryFoldBar } from '../components/Fold';
 import { STATUSES } from '../types';
 import { fmtShort } from '../lib/dates';
 import { Icon } from '../components/Icon';
@@ -6,11 +7,11 @@ import { SegBar, StatusPill } from '../components/Badges';
 import { CapBarInline } from '../components/CapBarInline';
 import { EmptyState } from '../components/EmptyState';
 import { EventStrip } from '../components/EventStrip';
-import { ReleaseChrome } from '../components/ReleaseChrome';
+import { TeamChrome } from '../components/TeamChrome';
 import { VDivider } from '../components/VDivider';
 import { statusVars } from '../components/statusVars';
 import { useScrollActiveIntoView } from '../hooks/useScrollActiveIntoView';
-import releaseStyles from '../routes/Release.module.css';
+import releaseStyles from '../routes/TeamPlan.module.css';
 
 function StatusLegend() {
   return (
@@ -168,11 +169,13 @@ function SprintRow({
 /** The release plan as cards, indexed by sprint: a row per sprint, each carrying
  *  its capacity meter, events, and a lane of work-stream cards. The app's
  *  reference screen — see docs/release-tracker-handoff/README.md for the row spec. */
-export function ReleaseView(props: ReleaseViewProps) {
+export function PlanView(props: ReleaseViewProps) {
   const {
     release: r,
     team,
     sprintRows,
+    historyRows,
+    history,
     teamVelocity,
     onNavigateToSprint,
     onNavigateToStream,
@@ -181,7 +184,7 @@ export function ReleaseView(props: ReleaseViewProps) {
   const activeRowRef = useScrollActiveIntoView<HTMLDivElement>();
 
   return (
-    <ReleaseChrome {...props}>
+    <TeamChrome {...props}>
       <div style={{ flex: 1, overflow: 'hidden' }}>
         <div
           style={{
@@ -204,7 +207,7 @@ export function ReleaseView(props: ReleaseViewProps) {
           >
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
               <span className="tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                {Icon.sprint}Sprints · {r.sprints.length}
+                {Icon.sprint}Sprints · {sprintRows.length}{history ? ` + ${history.sprintCount} in history` : ''}
               </span>
               <VDivider stretch />
               <span style={{ fontSize: 'var(--rt-fs-xs)', color: 'var(--rt-t3)' }}>{team ? team.name : '—'}</span>
@@ -217,25 +220,40 @@ export function ReleaseView(props: ReleaseViewProps) {
             {r.sprints.length === 0 ? (
               <EmptyState>
                 {r.connector
-                  ? 'No sprints yet. Run a sync to populate the release plan.'
+                  ? 'No sprints yet. Run a sync to populate the plan.'
                   : 'No sprints configured.'}
               </EmptyState>
             ) : (
-              sprintRows.map((row) => (
-                <SprintRow
-                  key={row.sprint.id}
-                  row={row}
-                  rowRef={row.isActive ? activeRowRef : undefined}
-                  onNavigate={() => onNavigateToSprint(row.sprint.id)}
-                  onNavigateToStream={onNavigateToStream}
-                  onOpenEvent={onOpenEvent}
-                />
-              ))
+              <>
+                {history && (
+                  <HistoryFoldBar history={history}>
+                    {historyRows.map((row) => (
+                      <SprintRow
+                        key={row.sprint.id}
+                        row={row}
+                        onNavigate={() => onNavigateToSprint(row.sprint.id)}
+                        onNavigateToStream={onNavigateToStream}
+                        onOpenEvent={onOpenEvent}
+                      />
+                    ))}
+                  </HistoryFoldBar>
+                )}
+                {sprintRows.map((row) => (
+                  <SprintRow
+                    key={row.sprint.id}
+                    row={row}
+                    rowRef={row.isActive ? activeRowRef : undefined}
+                    onNavigate={() => onNavigateToSprint(row.sprint.id)}
+                    onNavigateToStream={onNavigateToStream}
+                    onOpenEvent={onOpenEvent}
+                  />
+                ))}
+              </>
             )}
           </div>
         </div>
       </div>
-    </ReleaseChrome>
+    </TeamChrome>
   );
 }
 

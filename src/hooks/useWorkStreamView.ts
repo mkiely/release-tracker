@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { selRelease, selItemsForStream, selTeam, useStore } from '../store/store';
+import { backlogPath, planPath } from '../lib/routes';
+import { selPlan, selItemsForStream, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { activeSprint, sumPoints, type StreamForecast, type StreamHealth, type StreamRunway } from '../lib/derive';
 import { assessStream } from '../lib/streamAssessment';
@@ -8,10 +9,10 @@ import type { FacetGroup } from '../lib/facets';
 import { useFacetSelections } from './useFacets';
 import { useItemSearch, type ItemSearch } from './useItemSearch';
 import { matchesQuery } from '../lib/search';
-import type { Release, Team, WorkItem, WorkStream } from '../types';
+import type { Plan, Team, WorkItem, WorkStream } from '../types';
 
 export interface WorkStreamViewProps {
-  release: Release;
+  release: Plan;
   workStream: WorkStream;
   team: Team | undefined;
   allItems: WorkItem[];
@@ -58,12 +59,12 @@ export function useWorkStreamView(): WorkStreamViewProps | null {
   const facetState = useFacetSelections(wsId);
   const search = useItemSearch(wsId);
 
-  const r = selRelease(st, id);
+  const r = selPlan(st, id);
   const ws = r?.workStreams.find((w) => w.id === wsId);
   if (!r || !ws) return null;
 
   const items = selItemsForStream(st, r.id, ws.id);
-  const team = selTeam(st, r.teamId);
+  const team = selTeam(st, r.id);
   const allItems = st.items.filter((i) => i.teamId === r.id);
   const act = activeSprint(r);
   const totalPts = sumPoints(items);
@@ -98,8 +99,8 @@ export function useWorkStreamView(): WorkStreamViewProps | null {
     onOpenHealth: () => openModal({ type: 'streamHealth', releaseId: id, wsId: ws.id }),
     onEditStream: () => openModal({ type: 'stream', releaseId: id, wsId: ws.id }),
     onHome: () => navigate('/'),
-    onBack: () => navigate(`/releases/${id}`),
-    onOpenTeam: () => { if (r.teamId) openModal({ type: 'team', teamId: r.teamId }); },
+    onBack: () => navigate(planPath(id)),
+    onOpenTeam: () => { if (r.id) openModal({ type: 'team', teamId: r.id }); },
     onNewItem: () => openModal({ type: r.connector ? 'connectorItem' : 'item', releaseId: id, presetStreamId: ws.id }),
     onOpenItem: (itemId) => openModal({ type: 'itemDetail', itemId }),
     onToggleFacet: facetState.toggle,
@@ -110,7 +111,7 @@ export function useWorkStreamView(): WorkStreamViewProps | null {
     },
     onSync: () => onSync(id),
     onPush: () => onPush(id),
-    onNavigateToBacklog: () => navigate(`/releases/${id}/backlog`),
+    onNavigateToBacklog: () => navigate(backlogPath(id)),
     notify,
   };
 }

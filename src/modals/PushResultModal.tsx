@@ -12,7 +12,7 @@
 // required" is actionable and "Acme rejected the new item (1 field error)" is not.
 
 import type { PushFailure } from '../store/actions';
-import { selRelease, useStore } from '../store/store';
+import { selPlan, useStore } from '../store/store';
 import { useConnectorMeta } from '../hooks/useConnectorMeta';
 import { fieldLabel, itemTypeFor } from '../lib/connectorFields';
 import { connectorLabel } from '../sync/client';
@@ -38,7 +38,7 @@ export function PushResultModal({
   onRetry: () => void;
   onClose: () => void;
 }) {
-  const r = useStore((s) => selRelease(s, releaseId));
+  const r = useStore((s) => selPlan(s, releaseId));
   const items = useStore((s) => s.items);
   const meta = useConnectorMeta(r?.connector?.type);
   const connName = r?.connector ? connectorLabel(r.connector.type) : 'the external system';

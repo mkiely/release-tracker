@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { assessRelease, assessStream, assessStreams } from './streamAssessment';
-import { aRelease, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
+import { aPlan, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
 import { addDays, todayISO } from './dates';
-import type { Release } from '../types';
+import type { Plan } from '../types';
 
 // Sprints must lie ahead of today or there is no forward capacity to assess.
-const future = (): Release => {
+const future = (): Plan => {
   const start = addDays(todayISO(), 1);
-  return aRelease({
-    startISO: start,
+  return aPlan({
     sprints: [
       aSprint({ id: 'sp1', name: 'S1', startISO: start, endISO: addDays(start, 13) }),
       aSprint({ id: 'sp2', name: 'S2', startISO: addDays(start, 14), endISO: addDays(start, 27) }),
@@ -121,8 +120,7 @@ describe('assessStreams', () => {
     // pre-freeze slice is empty and the shortfall arithmetic "fits", while real work
     // sits in a sprint past the freeze with no window left to land in.
     const today = '2026-07-28';
-    const r = aRelease({
-      startISO: '2026-07-04',
+    const r = aPlan({
       codeFreezeISO: '2026-08-17',
       workStreams: [aStream({ id: 'ws1', engineersRequired: 1, codeFreezeISO: '2026-07-17' })],
       sprints: [
@@ -372,5 +370,28 @@ describe('muted work streams leave the capacity maths', () => {
     expect(retro.perSprint[0].streamCount).toBe(0);
     expect(retro.perSprint[0].idle).toBe(true);
     expect(retro.overbookedSprints).toBe(0);
+  });
+});
+
+describe('missed target build in the why-line', () => {
+  const plan = (status: 'Complete' | 'In Progress') => {
+    const r = aPlan({
+      workStreams: [aStream({ id: 'ws1', targetBuild: '264.2' })],
+      buildDeadlines: { ws1: { dateISO: '2026-04-24', build: '264.3', missed: '264.2' } },
+    });
+    return { r, items: [anItem({ workStreamId: 'ws1', sprintId: 'sp1', status })] };
+  };
+
+  it('leads with the miss while work remains', () => {
+    const { r, items } = plan('In Progress');
+    const s = assessStreams(r, aTeamOf(4, 40), items, { today: '2026-04-15' }).byId.get('ws1')!;
+    expect(s.forecast.summary).toMatch(/^Missed 264\.2, tracking 264\.3 · /);
+  });
+
+  it('drops it once every item is done, whatever the verdict', () => {
+    // engineersRequired is unset, so the verdict is 'unconfigured', not 'complete'.
+    const { r, items } = plan('Complete');
+    const s = assessStreams(r, aTeamOf(4, 40), items, { today: '2026-04-15' }).byId.get('ws1')!;
+    expect(s.forecast.summary).not.toContain('Missed');
   });
 });

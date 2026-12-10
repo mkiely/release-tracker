@@ -2,7 +2,7 @@
 // (useShareReleaseLink), this works for EVERY release — the snapshot is a
 // self-contained, frozen analysis with no connector dependency.
 
-import type { Release } from '../types';
+import type { Plan } from '../types';
 import { buildSnapshotUrl } from '../lib/releaseSnapshot';
 import { buildPortfolio, buildPortfolioUrl } from '../lib/portfolioSnapshot';
 import type { PortfolioTeam } from '../lib/portfolio';
@@ -50,10 +50,10 @@ function summaryBase(): string {
  * connector-declared) so the summary respects the same filter the Export TSV action
  * does — pass it when facets are active, omit for the full release.
  */
-export function useSummaryLink(release: Release, visibleStreamIds?: ReadonlySet<string> | null): () => void {
+export function useSummaryLink(release: Plan, visibleStreamIds?: ReadonlySet<string> | null): () => void {
   const { notify } = useApp();
   const st = useStore();
-  const team = selTeam(st, release.teamId);
+  const team = selTeam(st, release.id);
 
   return async () => {
     const items = st.items.filter((i) => i.teamId === release.id);

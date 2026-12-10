@@ -1,11 +1,11 @@
-import { selReleases } from '../store/selectors';
+import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { seed } from './seed';
 import { todayISO } from './dates';
 import { EDGE_TEAM_ID } from './seedEdgeCases';
-import type { AppState, Release } from '../types';
+import type { AppState, Plan } from '../types';
 
-const releaseOf = (s: AppState, id: string): Release => selReleases(s).find((r) => r.id === id)!;
+const releaseOf = (s: AppState, id: string): Plan => selPlans(s).find((r) => r.id === id)!;
 const idOf = (s: AppState, subject: string) => s.items.find((i) => i.subject === subject)!.id;
 const ids = (r: { items: { id: string }[] } | null) => (r ? r.items.map((i) => i.id) : []);
 
@@ -27,7 +27,7 @@ describe('seeded sprint history', () => {
   });
 
   it('leaves future sprints, and the whole edge-case release, unobserved', () => {
-    for (const r of selReleases(s)) {
+    for (const r of selPlans(s)) {
       const unread = r.id === EDGE_TEAM_ID ? r.sprints : r.sprints.filter((x) => x.startISO > today);
       for (const sp of unread) expect(sp).toMatchObject({ opening: null, closing: null });
     }
@@ -53,7 +53,7 @@ describe('seeded sprint history', () => {
 
   it('never reads an item before it was created', () => {
     const created = new Map(s.items.map((i) => [i.id, i.createdISO?.slice(0, 10)]));
-    for (const r of selReleases(s)) {
+    for (const r of selPlans(s)) {
       for (const sp of r.sprints) {
         for (const reading of [sp.opening, sp.closing]) {
           for (const it of reading?.items ?? []) expect(created.get(it.id)! <= reading!.dateISO).toBe(true);
@@ -76,7 +76,7 @@ describe('seeded sprint history', () => {
     // Blocked in an elapsed sprint: a closing saw it, so it is dated. Blocked in the
     // sprint underway: its opening saw it Not Started, so no reading has seen it
     // blocked yet and the live stamp dates it on load — the honest lower bound.
-    const endOf = new Map(selReleases(s).flatMap((r) => r.sprints.map((sp) => [sp.id, sp.endISO] as const)));
+    const endOf = new Map(selPlans(s).flatMap((r) => r.sprints.map((sp) => [sp.id, sp.endISO] as const)));
     const blocked = s.items.filter((i) => i.status === 'Blocked' && i.teamId !== EDGE_TEAM_ID);
     const elapsed = blocked.filter((i) => i.sprintId && endOf.get(i.sprintId)! < today);
     expect(elapsed.length).toBeGreaterThan(0);

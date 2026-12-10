@@ -1,17 +1,17 @@
-import { selReleases } from '../store/selectors';
+import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { portfolio, releaseDigest } from './portfolio';
 import { seed } from './seed';
 import { todayISO } from './dates';
 import { stampSprints } from '../store/migrate';
-import { aRelease, aSprint, aState, aStream, aTeam, aTeamOf, anItem } from '../test/factories';
+import { aPlan, aSprint, aState, aStream, aTeam, aTeamOf, anItem } from '../test/factories';
 
 describe('releaseDigest — agrees with the release screens', () => {
   const today = todayISO();
   const s = stampSprints(seed(), today);
   const digestOf = (id: string) => {
-    const r = selReleases(s).find((x) => x.id === id)!;
-    return releaseDigest(r, s.teams.find((t) => t.id === r.teamId), s.items.filter((i) => i.teamId === id), today);
+    const r = selPlans(s).find((x) => x.id === id)!;
+    return releaseDigest(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === id), today);
   };
 
   it('Nexus: the figures the History, Whole release and Capacity tabs show', () => {
@@ -35,14 +35,14 @@ describe('releaseDigest — agrees with the release screens', () => {
   });
 
   it('a release nothing observed says so with nulls, not zeros', () => {
-    const r = aRelease();
+    const r = aPlan();
     const d = releaseDigest(r, aTeamOf(3, 30), [anItem()], '2026-06-01');
     expect(d.commitment).toEqual({ lastPct: null, lastSprint: null, meanPct: null, observed: 0 });
     expect(d.everDeclared).toBe(false);
   });
 
   it('leaves muted streams out of the streams and the headline', () => {
-    const r = aRelease({ workStreams: [aStream({ id: 'ws1' }), aStream({ id: 'ws2', name: 'Old', muted: true })] });
+    const r = aPlan({ workStreams: [aStream({ id: 'ws1' }), aStream({ id: 'ws2', name: 'Old', muted: true })] });
     const d = releaseDigest(r, aTeamOf(3, 30), [anItem({ workStreamId: 'ws1', points: 3 }), anItem({ workStreamId: 'ws2', points: 50 })], '2026-04-20');
     expect(d.streams.map((x) => x.name)).toEqual(['API']);
     expect(d.totalPts).toBe(3);

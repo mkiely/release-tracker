@@ -15,9 +15,9 @@
 // side by side. See docs/metrics.md (Phase 4) and docs/capacity-history.md.
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import type { Release, Team, WorkItem } from '../types';
+import type { Plan, Team, WorkItem } from '../types';
 import { blockedAge, reservationBalance, velocityAttainment, velocitySuggestion } from '../lib/derive';
-import { getActions, selRelease, selTeam, useStore } from '../store/store';
+import { getActions, selPlan, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
 import { Modal, PButton } from '../components/primitives';
@@ -36,7 +36,7 @@ import styles from './MetricsModal.module.css';
 export type MetricsSection = 'velocity' | 'capacity' | 'release' | 'runway' | 'history';
 
 interface SectionProps {
-  r: Release;
+  r: Plan;
   team: Team | undefined;
   items: WorkItem[];
 }
@@ -55,8 +55,8 @@ function VelocitySection({ r, team, items }: SectionProps) {
   // baseline (docs/metrics.md): lowering team.velocity moves future sprints but
   // never rewrites the elapsed/active attainment this suggestion came from.
   const onApply = () => {
-    if (!suggestion || !r.teamId) return;
-    getActions().updateTeam(r.teamId, { velocity: suggestion.recentAvg });
+    if (!suggestion || !r.id) return;
+    getActions().updateTeam(r.id, { velocity: suggestion.recentAvg });
     notify(`Team velocity set to ${suggestion.recentAvg} pts — started sprints keep their baselines`);
   };
 
@@ -82,7 +82,7 @@ function VelocitySection({ r, team, items }: SectionProps) {
         </div>
         {suggestion && suggestion.recentAvg > 0 ? (
           <div className={`${modalStyles.row} ${modalStyles.rowWide} ${modalStyles.rowWrap}`}>
-            <PButton sm onClick={onApply} disabled={!r.teamId}>
+            <PButton sm onClick={onApply} disabled={!r.id}>
               Set velocity to {suggestion.recentAvg}
             </PButton>
             <span className={modalStyles.footnote}>
@@ -117,7 +117,7 @@ function VelocitySection({ r, team, items }: SectionProps) {
             <strong>{suggestion.currentVelocity}</strong> — consider {suggestion.delta < 0 ? 'lowering' : 'raising'} it.
           </div>
           <div className={`${modalStyles.row} ${modalStyles.rowWide}`}>
-            <PButton sm onClick={onApply} disabled={!r.teamId}>
+            <PButton sm onClick={onApply} disabled={!r.id}>
               Set velocity to {suggestion.recentAvg}
             </PButton>
             <span className={modalStyles.footnote}>
@@ -246,7 +246,7 @@ function CapacitySection({ r, team, items }: SectionProps) {
 
       <div className={modalStyles.note}>
         {isOver
-          ? "To clear the over-allocation, lower some streams' engineers required, add contributing team members, or move work out of the release."
+          ? "To clear the over-allocation, lower some streams' engineers required, add contributing team members, or move work off the plan."
           : 'Open any stream to see its individual capacity-fit detail.'}
       </div>
 
@@ -291,7 +291,7 @@ function ReleaseSection({ r, team, items }: SectionProps) {
     <>
       <div className={modalStyles.lede}>
         {ledger.contributingCount === 0 ? (
-          <>This release has no team set, so there is no headcount to measure its streams against.</>
+          <>This team has no members yet, so there is no headcount to measure its streams against.</>
         ) : isOver ? (
           <>
             Across the whole release, the streams that carried work reserved{' '}
@@ -313,9 +313,9 @@ function ReleaseSection({ r, team, items }: SectionProps) {
       </div>
 
       <div className={`card ${modalStyles.block}`}>
-        <span className={`tag ${modalStyles.blockLabel}`}>Scope vs. capacity · whole release</span>
+        <span className={`tag ${modalStyles.blockLabel}`}>Scope vs. capacity · whole plan</span>
         <Row k="Total scope" v={`${retro.totalPts} pts · ${retro.donePts} done`} />
-        <Row k="Release capacity" v={`${Math.round(ledger.totalCap)} pts across ${ledger.sprintCount} sprint${ledger.sprintCount === 1 ? '' : 's'}`} />
+        <Row k="Plan capacity" v={`${Math.round(ledger.totalCap)} pts across ${ledger.sprintCount} sprint${ledger.sprintCount === 1 ? '' : 's'}`} />
         <hr className={`divider ${modalStyles.rule}`} />
         {ledger.totalCap === 0 ? (
           <Row k="Verdict" v="no velocity baseline to measure against" big />
@@ -332,7 +332,7 @@ function ReleaseSection({ r, team, items }: SectionProps) {
         <span className={`tag ${modalStyles.blockLabel}`}>Allocation by sprint</span>
         <div className={modalStyles.ledeSm}>
           {historic.judgedSprints === 0
-            ? 'No sprint in this release has a work stream holding work.'
+            ? 'No sprint on this plan has a work stream holding work.'
             : historic.overbookedSprints === 0
               ? `Within capacity in all ${historic.judgedSprints} sprint${historic.judgedSprints === 1 ? '' : 's'} that carried work`
               : `Overbooked in ${historic.overbookedSprints} of ${historic.judgedSprints} sprint${historic.judgedSprints === 1 ? '' : 's'} that carried work`}
@@ -380,7 +380,7 @@ function ReleaseSection({ r, team, items }: SectionProps) {
       <div className={`card ${modalStyles.block}`}>
         <span className={`tag ${modalStyles.blockLabel}`}>Reserved vs. what the scope needed</span>
         {carried.length === 0 ? (
-          <span className={modalStyles.noteBare}>No work streams carried any work in this release.</span>
+          <span className={modalStyles.noteBare}>No work streams carried any work on this plan.</span>
         ) : (
           carried.map((s) => (
             <Row
@@ -547,7 +547,7 @@ function HistorySection({ r, items }: SectionProps) {
 }
 
 /** Blocked items with a recorded age, longest first; muted streams out, as everywhere. */
-function longBlockedFirst(r: Release, items: WorkItem[], today: string) {
+function longBlockedFirst(r: Plan, items: WorkItem[], today: string) {
   const muted = new Set(r.workStreams.filter((ws) => ws.muted).map((ws) => ws.id));
   return items
     .filter((i) => i.workStreamId === null || !muted.has(i.workStreamId))
@@ -561,13 +561,13 @@ function longBlockedFirst(r: Release, items: WorkItem[], today: string) {
 // ── Planning runway (forward) ───────────────────────────────────────────
 /** One runway verdict per work stream. Shared by the Runway section and the
  *  modal's tab-warning check so the alarm logic lives in one place. */
-function buildRunwayRows(r: Release, team: Team | undefined, items: WorkItem[]) {
+function buildRunwayRows(r: Plan, team: Team | undefined, items: WorkItem[]) {
   return assessStreams(r, team, items).streams.map(({ ws, runway, forecast }) => ({ ws: ws!, runway, forecast }));
 }
 
 /** Release-level reservation balance: pair over-reserved (scope-complete) streams
  *  against at-risk ones to spot reserved engineers that could be redeployed. */
-function runwayReservation(r: Release, team: Team | undefined, items: WorkItem[]) {
+function runwayReservation(r: Plan, team: Team | undefined, items: WorkItem[]) {
   return reservationBalance(
     buildRunwayRows(r, team, items).map(({ ws, forecast, runway }) => ({
       name: ws.name,
@@ -675,7 +675,7 @@ function RunwaySection({ r, team, items }: SectionProps) {
 
 /** Which sections currently hold a warning — drives the red tab tint + alert icon,
  *  matching the chip in the release chrome so problems are obvious on open. */
-function sectionWarnings(r: Release, team: Team | undefined, items: WorkItem[]): Record<MetricsSection, boolean> {
+function sectionWarnings(r: Plan, team: Team | undefined, items: WorkItem[]): Record<MetricsSection, boolean> {
   const assessment = assessStreams(r, team, items);
   const retro = assessRelease(r, team, items);
   return {
@@ -688,14 +688,14 @@ function sectionWarnings(r: Release, team: Team | undefined, items: WorkItem[]):
 }
 
 export function MetricsModal({ releaseId, section, onClose }: { releaseId: string; section?: MetricsSection; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId));
-  const team = useStore((s) => (r ? selTeam(s, r.teamId) : undefined));
+  const r = useStore((s) => selPlan(s, releaseId));
+  const team = useStore((s) => (r ? selTeam(s, r.id) : undefined));
   const allItems = useStore((s) => s.items);
   const [tab, setTab] = useState<MetricsSection>(section ?? 'velocity');
 
   if (!r) {
     return (
-      <GoneModal title="Release analysis" icon={Icon.sprint} noun="release" onClose={onClose} width={620} />
+      <GoneModal title="Analysis" icon={Icon.sprint} noun="release" onClose={onClose} width={620} />
     );
   }
 
@@ -704,7 +704,7 @@ export function MetricsModal({ releaseId, section, onClose }: { releaseId: strin
   const options: { value: MetricsSection; label: string; icon: ReactNode; title: string; warn: boolean }[] = [
     { value: 'velocity', label: 'Velocity', icon: warn.velocity ? Icon.alert : Icon.sprint, warn: warn.velocity, title: 'Delivered vs. planned across elapsed sprints' },
     { value: 'capacity', label: 'Capacity', icon: warn.capacity ? Icon.alert : Icon.users, warn: warn.capacity, title: 'Team allocation across streams, as things stand today' },
-    { value: 'release', label: 'Whole release', icon: warn.release ? Icon.alert : Icon.release, warn: warn.release, title: 'How the release ran across its full cycle — unaffected by what has completed' },
+    { value: 'release', label: 'Whole plan', icon: warn.release ? Icon.alert : Icon.release, warn: warn.release, title: 'How the plan has run across its whole calendar — unaffected by what has completed' },
     { value: 'runway', label: 'Runway', icon: warn.runway ? Icon.alert : Icon.stream, warn: warn.runway, title: 'Is enough work created to fill held capacity?' },
     { value: 'history', label: 'History', icon: warn.history ? Icon.alert : Icon.timeline, warn: warn.history, title: 'What was recorded sprint by sprint — scope growth, sprint reviews, carry-over' },
   ];
@@ -713,7 +713,7 @@ export function MetricsModal({ releaseId, section, onClose }: { releaseId: strin
     <Modal
       onClose={onClose}
       width={640}
-      title={<span className={modalStyles.figure}>Release analysis</span>}
+      title={<span className={modalStyles.figure}>Analysis</span>}
       footer={
         <PButton variant="subtle" onClick={onClose}>
           Close

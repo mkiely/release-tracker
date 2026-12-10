@@ -1,9 +1,13 @@
 import { useState } from 'react';
+import { partitionStreams, windowStartIndex } from '../lib/planWindow';
+import { useHistoryWindow } from '../store/historyWindow';
+import { backlogPath, sprintPath, streamPath, unassignedPath } from '../lib/routes';
+import { planStartISO } from '../lib/plan';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAxisMode } from '../store/axisMode';
 import { ExportScopePrefs, type ExportScope } from '../store/exportScope';
 import { scopeLabel, scopeStreamIds } from '../lib/exportScope';
-import { selUnassignedItems, selRelease, selTeam, useStore } from '../store/store';
+import { selUnassignedItems, selPlan, selTeam, useStore } from '../store/store';
 import { releaseToTSV } from '../lib/exportRelease';
 import { copyText } from '../lib/copyLink';
 import { applyFacets, buildFacetGroups, buildStreamFacet, catalogStreamFacets, isAnyFacetActive } from '../lib/facets';
@@ -11,14 +15,14 @@ import type { FacetGroup } from '../lib/facets';
 import { useFacetSelections } from './useFacets';
 import { useApp } from '../app-context';
 import { dOf, fmtShort, todayISO } from '../lib/dates';
-import { activeSprint, freezeOverrides, sprintEventChips, effectiveCodeFreeze, reservationBalance, sprintVel, statusSegs, sumPoints, velocityAttainment, type EventChip, type StreamForecast, type StreamHealth, type StreamRunway, type VelocityAttainment } from '../lib/derive';
+import { activeSprint, streamDeadlines, sprintEventChips, effectiveCodeFreeze, reservationBalance, sprintVel, statusSegs, sumPoints, velocityAttainment, type EventChip, type StreamForecast, type StreamHealth, type StreamRunway, type VelocityAttainment } from '../lib/derive';
 import { assessStreams } from '../lib/streamAssessment';
 import { sortStreams } from '../lib/streamOrder';
 import { freezeChipModal } from './freezeChipModal';
 import { connectorLabel } from '../sync/client';
 import type { MetricsSection } from '../modals/MetricsModal';
 import type { RowData, RowMetrics } from '../lib/rowData';
-import type { Release, Sprint, StatusSeg, Team, WorkItem, WorkStream } from '../types';
+import type { Plan, Sprint, StatusSeg, Team, WorkItem, WorkStream } from '../types';
 
 /** Facet keys whose selection persists per release (survives navigation/reload).
  *  The build filter is the sticky one; every other facet stays ephemeral. Stable
@@ -90,13 +94,45 @@ interface StreamHeader {
 }
 
 /** Lane covers every sprint, including empty ones, so cells form aligned columns. */
-export type StreamRowData = RowData<StreamHeader, StreamLaneEntry>;
+export type StreamRowData = RowData<StreamHeader, StreamLaneEntry> & {
+  /** This stream's work in the sprints folded into History, summed — what the lane
+   *  shows in their place while History is closed. null when nothing is folded. */
+  history: LaneHistory | null;
+};
+
+/** A stretch of folded sprints, summed — one lane's or the whole plan's. */
+export interface LaneHistory extends RowMetrics {
+  sprintCount: number;
+}
+
+/** The plan's History fold: the sprints before the window, open or closed. */
+export interface HistoryFold {
+  /** Lane index of the first sprint in view; everything before it is History. */
+  windowStart: number;
+  sprintCount: number;
+  firstISO: string;
+  lastISO: string;
+  planned: number;
+  donePts: number;
+  open: boolean;
+  onToggle: () => void;
+}
 
 export interface ReleaseViewProps {
-  release: Release;
+  release: Plan;
   team: Team | undefined;
+  /** The sprints in view: the last few ended ones, the current one, everything ahead. */
   sprintRows: SprintRowData[];
+  /** The sprints before the window, oldest first — rendered inside the History fold. */
+  historyRows: SprintRowData[];
+  /** null when nothing is folded (a calendar still inside its window). */
+  history: HistoryFold | null;
+  /** The streams in view; a finished stream whose work ended before the window is
+   *  in completedStreamRows instead (lib/planWindow). */
   streamRows: StreamRowData[];
+  completedStreamRows: StreamRowData[];
+  completedOpen: boolean;
+  onToggleCompleted: () => void;
   dateRange: string;
   connLabel: string | null;
   teamVelocity: number;
@@ -158,7 +194,8 @@ export interface ReleaseViewProps {
   /** The work streams overriding the release freeze with their own date. The readout
    *  carries the count; naming them is what makes the override discoverable without
    *  opening every stream in turn. */
-  freezeOverrides: Array<{ id: string; name: string; dateISO: string }>;
+  /** Streams with a deadline of their own (override or build), earliest first. */
+  streamDeadlines: Array<{ id: string; name: string; dateISO: string; source: string }>;
   onSync: () => void;
   onPush: () => void;
 }
@@ -175,7 +212,7 @@ export interface ReleaseViewProps {
  *
  * Returns null when the id doesn't resolve, which the route renders as NotFound.
  */
-export function useReleaseView(): ReleaseViewProps | null {
+export function usePlanView(): ReleaseViewProps | null {
   const st = useStore();
   const navigate = useNavigate();
   const { openModal, onSync, onPush, notify } = useApp();
@@ -185,11 +222,14 @@ export function useReleaseView(): ReleaseViewProps | null {
   // Export scope lives in localStorage, not the store, so a write needs an explicit
   // nudge to re-render. Kept before any early return so hook order stays stable.
   const [, setScopeTick] = useState(0);
+  const keepEnded = useHistoryWindow();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [completedOpen, setCompletedOpen] = useState(false);
 
-  const r = selRelease(st, id);
+  const r = selPlan(st, id);
   if (!r) return null;
 
-  const team = selTeam(st, r.teamId);
+  const team = selTeam(st, r.id);
   const items = st.items.filter((i) => i.teamId === r.id);
   const active = activeSprint(r);
   const unassigned = selUnassignedItems(st, r.id);
@@ -212,9 +252,10 @@ export function useReleaseView(): ReleaseViewProps | null {
   // below even the muted ones. sortStreams copies — r.workStreams is store state.
   const streams = sortStreams(facetsActive ? applyFacets(r.workStreams, streamFacetGroups) : r.workStreams);
 
+  const startISO = planStartISO(r);
   const dateRange = last
-    ? `${fmtShort(r.startISO)} – ${fmtShort(last.endISO)}, ${dOf(last.endISO).getFullYear()}`
-    : `${fmtShort(r.startISO)}, ${dOf(r.startISO).getFullYear()}`;
+    ? `${fmtShort(startISO)} – ${fmtShort(last.endISO)}, ${dOf(last.endISO).getFullYear()}`
+    : `${fmtShort(startISO)}, ${dOf(startISO).getFullYear()}`;
 
   // Points-per-sprint series for each stream (and the unassigned bucket), used by
   // the per-lane trend sparkline. Computed once, then sliced per row by sprint index.
@@ -267,6 +308,12 @@ export function useReleaseView(): ReleaseViewProps | null {
     return { sprint: sp, sprintIndex, isActive, isPast, vel, planned, donePts, itemCount: spItems.length, events: evts, lane };
   });
 
+  // The window: what the screen draws, not what anything computes over.
+  const windowStart = windowStartIndex(r.sprints, today, keepEnded);
+  const folded = r.sprints.slice(0, windowStart);
+  const windowStartISO = windowStart > 0 ? r.sprints[windowStart].startISO : null;
+  const shownStreams = partitionStreams(streams, items, r.sprints, windowStartISO);
+
   // The transpose of sprintRows: one row per work stream, lane = every sprint. The
   // verdicts come from the shared assessment so this screen, the metrics modal, the
   // exports and the work-stream screen can't disagree about a stream.
@@ -276,12 +323,24 @@ export function useReleaseView(): ReleaseViewProps | null {
   const assessment = assessStreams(r, team, items, { today, unassignedItems: unassigned });
   const { ctx, contention } = assessment;
   const visibleAssessments = [
-    ...streams.map((ws) => assessment.byId.get(ws.id)!),
+    ...shownStreams.shown.map((ws) => assessment.byId.get(ws.id)!),
     ...(unassigned.length > 0 ? [assessment.byId.get(null)!] : []),
   ];
 
-  const streamRows: StreamRowData[] = visibleAssessments.map(({ ws, items: streamItems, health, forecast, runway, postFreezePts }) => {
+  const streamRowOf = ({ ws, items: streamItems, health, forecast, runway, postFreezePts }: (typeof visibleAssessments)[number]): StreamRowData => {
+    const foldedIds = new Set(folded.map((sp) => sp.id));
+    const foldedItems = streamItems.filter((i) => i.sprintId !== null && foldedIds.has(i.sprintId));
     return {
+      history: folded.length
+        ? {
+            sprintCount: folded.length,
+            n: foldedItems.length,
+            points: sumPoints(foldedItems),
+            done: foldedItems.filter((i) => i.status === 'Complete').length,
+            segs: statusSegs(foldedItems),
+            types: typeCounts(foldedItems),
+          }
+        : null,
       ws,
       itemCount: streamItems.length,
       points: sumPoints(streamItems),
@@ -305,7 +364,9 @@ export function useReleaseView(): ReleaseViewProps | null {
         };
       }),
     };
-  });
+  };
+  const streamRows = visibleAssessments.map(streamRowOf);
+  const completedStreamRows = shownStreams.completed.map((ws) => streamRowOf(assessment.byId.get(ws.id)!));
 
   // The on-screen stream set under the active facets — shared by Export TSV and the
   // summary link so both reflect the same filter. Undefined = no facet active (all).
@@ -334,8 +395,24 @@ export function useReleaseView(): ReleaseViewProps | null {
   return {
     release: r,
     team,
-    sprintRows,
+    sprintRows: sprintRows.slice(windowStart),
+    historyRows: sprintRows.slice(0, windowStart),
+    history: folded.length
+      ? {
+          windowStart,
+          sprintCount: folded.length,
+          firstISO: folded[0].startISO,
+          lastISO: folded[folded.length - 1].endISO,
+          planned: sprintRows.slice(0, windowStart).reduce((n, row) => n + row.planned, 0),
+          donePts: sprintRows.slice(0, windowStart).reduce((n, row) => n + row.donePts, 0),
+          open: historyOpen,
+          onToggle: () => setHistoryOpen((o) => !o),
+        }
+      : null,
     streamRows,
+    completedStreamRows,
+    completedOpen,
+    onToggleCompleted: () => setCompletedOpen((o) => !o),
     dateRange,
     connLabel: r.connector ? connectorLabel(r.connector.type) : null,
     teamVelocity: team ? team.velocity : 0,
@@ -343,12 +420,13 @@ export function useReleaseView(): ReleaseViewProps | null {
     overAllocated: contention.overAllocated,
     engineersRequiredTotal: contention.totalRequired,
     contributingCount: ctx.contributingCount,
-    runwayAlarmCount: streamRows.filter((row) => row.runway.alarm).length,
+    // Plan-wide signals read every stream, folded ones too: folding is presentation.
+    runwayAlarmCount: [...streamRows, ...completedStreamRows].filter((row) => row.runway.alarm).length,
     reservationRebalance: (() => {
       const bal = reservationBalance(
         // Muted streams hold no engineers anyone could move, so a rebalance that
         // named one would suggest a reallocation that isn't there to make.
-        streamRows.filter((row) => !row.ws?.muted).map((row) => ({
+        [...streamRows, ...completedStreamRows].filter((row) => !row.ws?.muted).map((row) => ({
           name: row.ws ? row.ws.name : 'Unassigned',
           shortfallPts: row.forecast.shortfallPts,
           atRisk: row.forecast.verdict === 'at-risk',
@@ -364,13 +442,13 @@ export function useReleaseView(): ReleaseViewProps | null {
     onToggleStreamFacet: facetState.toggle,
     onClearStreamFacets: facetState.clear,
     onBack: () => navigate('/'),
-    onNavigateToSprint: (spId) => navigate(`/releases/${id}/sprints/${spId}`),
-    onNavigateToStream: (wsId) => navigate(`/releases/${id}/streams/${wsId}`),
-    onNavigateToBacklog: () => navigate(`/releases/${id}/backlog`),
-    onNavigateToUnassigned: () => navigate(`/releases/${id}/unassigned`),
+    onNavigateToSprint: (spId) => navigate(sprintPath(id, spId)),
+    onNavigateToStream: (wsId) => navigate(streamPath(id, wsId)),
+    onNavigateToBacklog: () => navigate(backlogPath(id)),
+    onNavigateToUnassigned: () => navigate(unassignedPath(id)),
     onOpenStreamHealth: (wsId) => openModal({ type: 'streamHealth', releaseId: id, wsId }),
     onEditStream: (wsId) => openModal({ type: 'stream', releaseId: id, wsId }),
-    onOpenTeam: () => { if (r.teamId) openModal({ type: 'team', teamId: r.teamId }); },
+    onOpenTeam: () => { if (r.id) openModal({ type: 'team', teamId: r.id }); },
     onOpenMetrics: (section) => openModal({ type: 'metrics', releaseId: id, section }),
     onOpenTimeline: () => openModal({ type: 'timeline', releaseId: id }),
     onExport,
@@ -387,7 +465,7 @@ export function useReleaseView(): ReleaseViewProps | null {
     onOpenEvent: (eventId) => openModal(freezeChipModal(id, eventId)),
     onEditCodeFreeze: () => openModal({ type: 'codeFreeze', releaseId: id }),
     codeFreezeISO: effectiveCodeFreeze(r),
-    freezeOverrides: freezeOverrides(r),
+    streamDeadlines: streamDeadlines(r),
     onSync: () => onSync(id),
     onPush: () => onPush(id),
   };

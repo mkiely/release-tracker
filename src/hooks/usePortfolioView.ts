@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { planPath } from '../lib/routes';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/store';
 import { todayISO } from '../lib/dates';
@@ -35,7 +36,7 @@ export function usePortfolioView(): PortfolioViewProps {
     releaseCount: groups.reduce((a, g) => a + g.releases.length, 0),
     onBack: () => navigate('/'),
     onSetTeam: setTeamId,
-    onOpenRelease: (id) => navigate(`/releases/${id}`),
+    onOpenRelease: (id) => navigate(planPath(id)),
     onCopySummary,
   };
 }

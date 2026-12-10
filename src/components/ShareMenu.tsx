@@ -1,4 +1,4 @@
-import type { Release, WorkStream } from '../types';
+import type { Plan, WorkStream } from '../types';
 import type { ExportScope } from '../store/exportScope';
 import { scopeOptionLabel, scopeStreamCount } from '../lib/exportScope';
 import { Icon } from './Icon';
@@ -33,7 +33,7 @@ export function ShareMenu({
   onSetScope,
   exportStreamIds,
 }: {
-  release: Release;
+  release: Plan;
   onExport: () => void;
   workStreams: readonly WorkStream[];
   /** Streams the active facets select — backs the "match current filters" option. */

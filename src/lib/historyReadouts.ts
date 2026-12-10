@@ -7,7 +7,7 @@
 // record is thin. A late opening or a stale closing changes what a number means,
 // so it travels with the number instead of being dropped.
 
-import type { Release, Sprint } from '../types';
+import type { Plan, Sprint } from '../types';
 import { addDays, fmtShort, workdaysInRange } from './dates';
 import { freezeSprintX } from './derive';
 import { closingStale, openingLate, scopeSeries, type ScopeChange, type SprintInjection, type SprintReview } from './sprintHistory';
@@ -105,7 +105,7 @@ export interface ScopeChangeReadout {
  * way), and planning progress (tickets written while scope was still open). Null with
  * nothing recorded.
  */
-export function scopeChangeReadout(release: Release, change: ScopeChange, injection: SprintInjection): ScopeChangeReadout | null {
+export function scopeChangeReadout(release: Plan, change: ScopeChange, injection: SprintInjection): ScopeChangeReadout | null {
   if (!change.from) return null;
   const from = change.from;
   const sp = release.sprints.find((s) => s.id === from.sprintId);
@@ -170,7 +170,7 @@ export interface BurnPoint {
  * where a sprint was never observed — a gap, not an interpolation. Empty when
  * nothing was recorded, so the chart can skip the line entirely.
  */
-export function recordedBurn(release: Release, workStreamId: string | undefined, today: string): (BurnPoint | null)[] {
+export function recordedBurn(release: Plan, workStreamId: string | undefined, today: string): (BurnPoint | null)[] {
   const series = scopeSeries(release, workStreamId);
   if (!series.some((s) => s.opening || s.closing)) return [];
   const out: (BurnPoint | null)[] = [];

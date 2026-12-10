@@ -713,9 +713,28 @@
       "required": ["id", "teamId", "workStreamId", "sprintId", "key", "subject", "description", "status", "points", "externalId", "assignedMemberId", "build", "externalUrl", "dirtyFields", "itemType", "createdISO", "updatedISO", "createdBy", "blockedSinceISO"],
       "additionalProperties": false
     },
+    "Plan": {
+      "type": "object",
+      "description": "NOT STORED (schema 35+). A team's plan as the screens and derivations read it (lib/plan.ts planOf): every Team field, plus what depends on the build catalog and today's date, resolved once.",
+      "properties": {
+        "buildDeadlines": {
+          "type": "object",
+          "description": "VIEW-ONLY (schema 35), never stored: each work stream's deadline from its target build, keyed by stream id, resolved by planOf from WorkStream.targetBuild and the build catalog (lib/buildDeadline.ts). Absent when no stream has one. A frozen target is missed and tracks the next dated, open build in its line.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "dateISO": { "type": "string", "format": "date" },
+              "build": { "type": "string", "description": "The build whose freeze it is: the target, or the build tracked after a miss." },
+              "missed": { "type": ["string", "null"], "description": "The target build this stream missed, when build is the one after it." }
+            },
+            "required": ["dateISO", "build", "missed"]
+          }
+        }
+      }
+    },
     "Release": {
       "type": "object",
-      "description": "NOT STORED since schema 34. The plan of one team, presented in the shape the derivations and screens were written against (lib/plan.ts planOf): id and teamId are both the team's id, externalId is null, startISO is the first sprint's start. Documented because the share and snapshot payloads and every derivation still speak in it.",
+      "description": "LEGACY: a release as persisted through schema 33. Since 34 the team owns its plan (see Plan); this shape survives for the migration, releases parked for the seed choice, and the share/summary payloads until those are redone.",
       "properties": {
         "id": {
           "type": "string",
@@ -757,19 +776,6 @@
             "$ref": "#/definitions/Sprint"
           },
           "description": "Sprints in this release, ordered by startISO ascending. Local releases default to 8 two-week sprints; connector releases may have any count or duration."
-        },
-        "buildDeadlines": {
-          "type": "object",
-          "description": "VIEW-ONLY (schema 35), never stored: each work stream's deadline from its target build, keyed by stream id, resolved by planOf from WorkStream.targetBuild and the build catalog (lib/buildDeadline.ts). Absent when no stream has one. A frozen target is missed and tracks the next dated, open build in its line.",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "dateISO": { "type": "string", "format": "date" },
-              "build": { "type": "string", "description": "The build whose freeze it is: the target, or the build tracked after a miss." },
-              "missed": { "type": ["string", "null"], "description": "The target build this stream missed, when build is the one after it." }
-            },
-            "required": ["dateISO", "build", "missed"]
-          }
         },
         "codeFreezeISO": {
           "type": ["string", "null"],

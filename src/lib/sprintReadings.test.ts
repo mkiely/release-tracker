@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildSprintReading, isUnderway, sameReading } from './sprintReadings';
-import { aRelease, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
+import { aPlan, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
 
-const release = aRelease({ workStreams: [aStream({ id: 'ws1', engineersRequired: 2 }), aStream({ id: 'ws2', name: 'UI' })] });
+const release = aPlan({ workStreams: [aStream({ id: 'ws1', engineersRequired: 2 }), aStream({ id: 'ws2', name: 'UI' })] });
 const [sp1] = release.sprints;
 const team = aTeamOf(3, 30, 1);
 

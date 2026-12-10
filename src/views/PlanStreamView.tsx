@@ -1,16 +1,18 @@
-import type { ReleaseViewProps, StreamRowData } from '../hooks/useReleaseView';
+import type { HistoryFold, ReleaseViewProps, StreamRowData } from '../hooks/usePlanView';
+import { CompletedStreamsFold, HistoryFoldBar, LaneHistoryCell } from '../components/Fold';
 import { fmtShort } from '../lib/dates';
 import { SegBar } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
-import { ReleaseChrome } from '../components/ReleaseChrome';
+import { TeamChrome } from '../components/TeamChrome';
 import { VDivider } from '../components/VDivider';
 import { Sparkline } from '../components/Trend';
 import { VerdictLine } from '../components/VerdictLine';
 import { StreamAssessmentChips } from '../components/StreamAssessmentChips';
-import releaseStyles from '../routes/Release.module.css';
+import releaseStyles from '../routes/TeamPlan.module.css';
 
 function StreamRow({
   row,
+  history,
   onNavigateToStream,
   onNavigateToSprint,
   onNavigateToUnassigned,
@@ -18,6 +20,7 @@ function StreamRow({
   onEditStream,
 }: {
   row: StreamRowData;
+  history: HistoryFold | null;
   onNavigateToStream: (wsId: string) => void;
   onNavigateToSprint: (sprintId: string) => void;
   onNavigateToUnassigned: () => void;
@@ -25,7 +28,11 @@ function StreamRow({
   onEditStream: (wsId: string) => void;
 }) {
   const { ws, itemCount, points, segs, series, health, forecast, runway, lane } = row;
-  const filled = lane.filter((e) => e.n > 0);
+  // While History is closed, the lane draws only the sprints in view, and one
+  // History cell stands in for this stream's work before them.
+  const folded = history !== null && !history.open;
+  const filled = lane.filter((e) => e.n > 0 && (!folded || e.sprintIndex >= history.windowStart));
+  const historyCell = folded && row.history && row.history.n > 0 ? row.history : null;
   const activeIndex = lane.find((e) => e.isActive)?.sprintIndex ?? -1;
   // Assessed even with no items: an empty stream holding reserved engineers is the
   // case the delivery verdict alone used to paint green.
@@ -109,7 +116,7 @@ function StreamRow({
             onOpen={() => (forecast.verdict === 'unconfigured' ? onEditStream(ws!.id) : onOpenStreamHealth(ws!.id))}
           />
         )}
-        {filled.length === 0 ? (
+        {filled.length === 0 && !historyCell ? (
           <div
             className="card dash"
             style={{ minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--rt-t3)', fontSize: 'var(--rt-fs-sm)' }}
@@ -118,6 +125,7 @@ function StreamRow({
           </div>
         ) : (
           <div style={{ display: 'flex', gap: 7, minWidth: 0 }}>
+            {historyCell && history && <LaneHistoryCell history={historyCell} onOpen={history.onToggle} />}
             {filled.map((e) => (
               <div
                 key={e.sprint.id}
@@ -171,32 +179,40 @@ function StreamRow({
 }
 
 /** The release plan as cards, indexed by work stream — the transpose of
- *  ReleaseView. Each row is a stream with its health verdict and a cell per sprint. */
-export function ReleaseStreamView(props: ReleaseViewProps) {
-  const { release: r, streamRows, onNavigateToStream, onNavigateToSprint, onNavigateToUnassigned, onOpenStreamHealth, onEditStream } = props;
+ *  PlanView. Each row is a stream with its health verdict and a cell per sprint. */
+export function PlanStreamView(props: ReleaseViewProps) {
+  const { release: r, streamRows, completedStreamRows, completedOpen, onToggleCompleted, history, onNavigateToStream, onNavigateToSprint, onNavigateToUnassigned, onOpenStreamHealth, onEditStream } = props;
+  const renderRow = (row: StreamRowData) => (
+    <StreamRow
+      key={row.ws ? row.ws.id : '__unassigned__'}
+      row={row}
+      history={history}
+      onNavigateToStream={onNavigateToStream}
+      onNavigateToSprint={onNavigateToSprint}
+      onNavigateToUnassigned={onNavigateToUnassigned}
+      onOpenStreamHealth={onOpenStreamHealth}
+      onEditStream={onEditStream}
+    />
+  );
   return (
-    <ReleaseChrome {...props}>
+    <TeamChrome {...props}>
       <div style={{ flex: 1, overflow: 'hidden' }}>
         <div style={{ height: '100%', padding: '16px 22px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {streamRows.length === 0 ? (
+          {history && <HistoryFoldBar history={history} />}
+          {streamRows.length === 0 && completedStreamRows.length === 0 ? (
             <EmptyState>
-              {r.connector ? 'No work streams yet. Run a sync to populate the release.' : 'No work streams yet.'}
+              {r.connector ? 'No work streams yet. Run a sync to populate the plan.' : 'No work streams yet.'}
             </EmptyState>
           ) : (
-            streamRows.map((row) => (
-              <StreamRow
-                key={row.ws ? row.ws.id : '__unassigned__'}
-                row={row}
-                onNavigateToStream={onNavigateToStream}
-                onNavigateToSprint={onNavigateToSprint}
-                onNavigateToUnassigned={onNavigateToUnassigned}
-                onOpenStreamHealth={onOpenStreamHealth}
-                onEditStream={onEditStream}
-              />
-            ))
+            streamRows.map(renderRow)
+          )}
+          {completedStreamRows.length > 0 && (
+            <CompletedStreamsFold count={completedStreamRows.length} open={completedOpen} onToggle={onToggleCompleted}>
+              {completedStreamRows.map(renderRow)}
+            </CompletedStreamsFold>
           )}
         </div>
       </div>
-    </ReleaseChrome>
+    </TeamChrome>
   );
 }

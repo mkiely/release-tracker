@@ -9,7 +9,7 @@ import type { AttrValue, Status } from '../types';
 import type { ConnectorItemType, FieldSpec } from '../sync/schema';
 import { connectorCreateTypes, connectorLabel } from '../sync/client';
 import { validateFields, type FieldValues } from '../lib/createFields';
-import { getActions, selRelease, selTeam, useStore } from '../store/store';
+import { getActions, selPlan, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { useConnectorMeta } from '../hooks/useConnectorMeta';
 import { Icon } from '../components/Icon';
@@ -29,8 +29,8 @@ export function ConnectorItemModal({
   presetSprintId?: string;
   onClose: () => void;
 }) {
-  const r = useStore((s) => selRelease(s, releaseId));
-  const team = useStore((s) => (r ? selTeam(s, r.teamId) : undefined));
+  const r = useStore((s) => selPlan(s, releaseId));
+  const team = useStore((s) => (r ? selTeam(s, r.id) : undefined));
   const meta = useConnectorMeta(r?.connector?.type);
   const { notify } = useApp();
 

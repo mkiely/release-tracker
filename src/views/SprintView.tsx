@@ -63,7 +63,7 @@ export function SprintView({
             <Breadcrumb
               marginBottom={3}
               crumbs={[
-                { label: 'Releases', icon: Icon.release, onClick: onHome },
+                { label: 'Teams', icon: Icon.team, onClick: onHome },
                 { label: r.name, onClick: onBack },
                 { label: 'Sprint' },
               ]}
@@ -205,7 +205,7 @@ export function SprintView({
                     <WorkItemCard
                       key={it.id}
                       it={it}
-                      releaseTeamId={r.teamId}
+                      releaseTeamId={r.id}
                       draggable
                       onOpen={() => onOpenItem(it.id)}
                     />
@@ -239,7 +239,7 @@ export function SprintView({
                     <WorkItemCard
                       key={it.id}
                       it={it}
-                      releaseTeamId={r.teamId}
+                      releaseTeamId={r.id}
                       draggable
                       onOpen={() => onOpenItem(it.id)}
                     />
@@ -302,7 +302,7 @@ export function SprintView({
                             <WorkItemCard
                               key={it.id}
                               it={it}
-                              releaseTeamId={r.teamId}
+                              releaseTeamId={r.id}
                               draggable
                               onOpen={() => onOpenItem(it.id)}
                             />

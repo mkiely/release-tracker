@@ -5,14 +5,14 @@ import { useState } from 'react';
 import { type PlanningState } from '../types';
 import { fmtShort } from '../lib/dates';
 import { effectiveCodeFreeze } from '../lib/derive';
-import { getActions, selRelease, useStore } from '../store/store';
+import { getActions, selPlan, useStore } from '../store/store';
 import { Icon } from '../components/Icon';
 import { Modal, PButton, PField, PInput } from '../components/primitives';
 import { SegmentedToggle } from '../components/SegmentedToggle';
 import modalStyles from './modals.module.css';
 
 export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: string; wsId?: string; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId));
+  const r = useStore((s) => selPlan(s, releaseId));
   const existing = wsId ? r?.workStreams.find((w) => w.id === wsId) : undefined;
   const editing = !!existing;
   // The connector owns the names of synced streams — keep the field read-only so a
@@ -108,7 +108,7 @@ export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: strin
       </PField>
       <PField
         label="Code freeze override"
-        hint={r ? `leave blank to inherit ${fmtShort(effectiveCodeFreeze(r))} from the release` : 'leave blank to inherit the release date'}
+        hint={r ? `leave blank to inherit ${fmtShort(effectiveCodeFreeze(r))} from the release` : 'leave blank to use its target build’s freeze, else the plan’s'}
       >
         <PInput
           type="date"
@@ -117,26 +117,26 @@ export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: strin
           onChange={(e) => setCodeFreeze(e.target.value)}
         />
       </PField>
-      <PField label="Counts toward this release">
+      <PField label="Counts toward this plan">
         <SegmentedToggle
           value={muted ? 'muted' : 'counted'}
           onChange={(v) => setMuted(v === 'muted')}
-          ariaLabel="Whether this stream counts toward the release"
+          ariaLabel="Whether this stream counts toward the plan"
           options={[
             { value: 'counted', label: 'Counted', title: 'Normal: this stream is the team’s work and appears in every export, summary and capacity figure' },
-            { value: 'muted', label: 'Muted', title: 'Informational only: kept and browsable, but left out of exports, summaries and the release’s capacity maths' },
+            { value: 'muted', label: 'Muted', title: 'Informational only: kept and browsable, but left out of exports, summaries and the plan’s capacity maths' },
           ]}
         />
         <span className={modalStyles.fieldHint}>
           {muted
-            ? 'Muted. Still synced and browsable, but left out of TSV exports, summary reports, and the release’s capacity maths — its engineer reservation isn’t contended for and its points aren’t counted as scope.'
+            ? 'Muted. Still synced and browsable, but left out of TSV exports, summary reports, and the plan’s capacity maths — its engineer reservation isn’t contended for and its points aren’t counted as scope.'
             : 'Counted normally. Mute a stream that exists for reporting rather than for work this team delivers — a vestigial epic, or a roll-up someone else owns.'}
         </span>
       </PField>
       <span className={modalStyles.noteBare}>
         {nameLocked
           ? "This stream's name is managed by the connector. Engineers required is kept locally and survives sync."
-          : "A work stream groups related work items across the release's sprints. Engineers required is kept locally and survives connector sync."}
+          : "A work stream groups related work items across the plan's sprints. Engineers required is kept locally and survives connector sync."}
       </span>
     </Modal>
   );

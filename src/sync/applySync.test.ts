@@ -1,4 +1,4 @@
-import { selReleases } from '../store/selectors';
+import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { applyTeamSync } from './applySync';
 import { fixtureTeamPayload } from './fixtures';
@@ -26,7 +26,7 @@ const mapped = (over: Partial<TeamSyncPayload> = {}): TeamSyncPayload => ({
 describe('applySync — connector release creates sprints', () => {
   it('creates work streams, sprints (with external dates), and items', () => {
     const { next, result } = applyTeamSync(baseState(), 'team_1', mapped());
-    const r = selReleases(next)[0];
+    const r = selPlans(next)[0];
 
     expect(r.workStreams).toHaveLength(1);
     expect(r.workStreams[0]).toMatchObject({ name: 'Checkout API', externalId: 'EPIC-A' });
@@ -56,7 +56,7 @@ describe('applySync — connector release creates sprints', () => {
       items: [],
     });
     const { next, result } = applyTeamSync(baseState(), 'team_1', m);
-    expect(selReleases(next)[0].sprints.map((s) => s.externalId)).toEqual(['JSPR-1', 'JSPR-2']);
+    expect(selPlans(next)[0].sprints.map((s) => s.externalId)).toEqual(['JSPR-1', 'JSPR-2']);
     expect(result.created).toBe(3); // 1 ws + 2 sprints
   });
 });
@@ -116,7 +116,7 @@ describe('applySync — external wins on re-sync', () => {
 
   it('updates the dates of an already-linked sprint on the next sync', () => {
     const first = applyTeamSync(baseState(), 'team_1', mapped());
-    const sprintId = selReleases(first.next)[0].sprints[0].id;
+    const sprintId = selPlans(first.next)[0].sprints[0].id;
 
     const changed = mapped({
       sprints: [{ externalId: 'JSPR-1', fields: { name: 'Sprint 1 (shifted)', startISO: '2026-04-20', endISO: '2026-05-03' } }],
@@ -124,48 +124,48 @@ describe('applySync — external wins on re-sync', () => {
     });
     const { next } = applyTeamSync(first.next, 'team_1', changed);
 
-    expect(selReleases(next)[0].sprints).toHaveLength(1); // re-linked, not duplicated
-    expect(selReleases(next)[0].sprints[0]).toMatchObject({
+    expect(selPlans(next)[0].sprints).toHaveLength(1); // re-linked, not duplicated
+    expect(selPlans(next)[0].sprints[0]).toMatchObject({
       id: sprintId, name: 'Sprint 1 (shifted)', startISO: '2026-04-20', endISO: '2026-05-03',
     });
   });
 
   it('preserves app-owned daysOff on a synced sprint across re-sync', () => {
     const first = applyTeamSync(baseState(), 'team_1', mapped());
-    selReleases(first.next)[0].sprints[0].daysOff = 4; // user adjusts local holidays
+    selPlans(first.next)[0].sprints[0].daysOff = 4; // user adjusts local holidays
     const { next } = applyTeamSync(first.next, 'team_1', mapped());
-    expect(selReleases(next)[0].sprints[0].daysOff).toBe(4);
+    expect(selPlans(next)[0].sprints[0].daysOff).toBe(4);
   });
 
   it('defaults engineersRequired to null on create and preserves it across re-sync', () => {
     const first = applyTeamSync(baseState(), 'team_1', mapped());
-    expect(selReleases(first.next)[0].workStreams[0].engineersRequired).toBeNull();
-    selReleases(first.next)[0].workStreams[0].engineersRequired = 3; // user enriches the stream
+    expect(selPlans(first.next)[0].workStreams[0].engineersRequired).toBeNull();
+    selPlans(first.next)[0].workStreams[0].engineersRequired = 3; // user enriches the stream
     const { next } = applyTeamSync(first.next, 'team_1', mapped({
       workStreams: [{ externalId: 'EPIC-A', fields: { name: 'Checkout API (renamed)' } }],
     }));
-    expect(selReleases(next)[0].workStreams[0].name).toBe('Checkout API (renamed)'); // external wins on name
-    expect(selReleases(next)[0].workStreams[0].engineersRequired).toBe(3); // app-owned enrichment survives
+    expect(selPlans(next)[0].workStreams[0].name).toBe('Checkout API (renamed)'); // external wins on name
+    expect(selPlans(next)[0].workStreams[0].engineersRequired).toBe(3); // app-owned enrichment survives
   });
 
   it('defaults a work stream target to null on create, then external wins on re-sync', () => {
     const builds = [{ externalId: 'B-15', fields: { label: 'Orion 1.5', freezeISO: '2026-05-01' } }];
     const first = applyTeamSync(baseState(), 'team_1', mapped({ builds }));
-    expect(selReleases(first.next)[0].workStreams[0].targetBuild).toBeNull();
-    selReleases(first.next)[0].workStreams[0].engineersRequired = 2; // user enrichment
+    expect(selPlans(first.next)[0].workStreams[0].targetBuild).toBeNull();
+    selPlans(first.next)[0].workStreams[0].engineersRequired = 2; // user enrichment
     const { next } = applyTeamSync(first.next, 'team_1', mapped({
       builds,
       workStreams: [{ externalId: 'EPIC-A', fields: { name: 'Checkout API', targetBuild: 'Orion 1.5' } }],
     }));
-    expect(selReleases(next)[0].workStreams[0].targetBuild).toBe('Orion 1.5'); // connector-owned: external wins
-    expect(selReleases(next)[0].workStreams[0].engineersRequired).toBe(2); // app-owned still survives
+    expect(selPlans(next)[0].workStreams[0].targetBuild).toBe('Orion 1.5'); // connector-owned: external wins
+    expect(selPlans(next)[0].workStreams[0].engineersRequired).toBe(2); // app-owned still survives
   });
 
   it('matches the same work stream / sprint rather than duplicating', () => {
     const first = applyTeamSync(baseState(), 'team_1', mapped());
     const { next } = applyTeamSync(first.next, 'team_1', mapped());
-    expect(selReleases(next)[0].workStreams).toHaveLength(1);
-    expect(selReleases(next)[0].sprints.filter((s) => s.externalId === 'JSPR-1')).toHaveLength(1);
+    expect(selPlans(next)[0].workStreams).toHaveLength(1);
+    expect(selPlans(next)[0].sprints.filter((s) => s.externalId === 'JSPR-1')).toHaveLength(1);
   });
 });
 
@@ -249,7 +249,7 @@ describe('applySync — team sync', () => {
     expect(team).toMatchObject({ id: 'team_1', name: 'Platform Core', externalId: 'ACME-TEAM-1' });
     expect(team.members).toHaveLength(2);
     expect(team.members[0]).toMatchObject({ name: 'Ada L.', externalId: 'USR-ADA' });
-    expect(selReleases(next)[0].teamId).toBe('team_1');
+    expect(selPlans(next)[0].id).toBe('team_1');
   });
 
   it('updates the name and keeps the app-owned velocity', () => {
@@ -311,7 +311,7 @@ describe('applySync — team sync', () => {
     expect(team.members.find((mm) => mm.externalId === 'USR-ADA')!.nonContributing).toBe(true);
     expect(team.members.find((mm) => mm.externalId === 'USR-MARCO')!.nonContributing).toBe(false);
     // One-shot hint is consumed once the team arrives.
-    expect(selReleases(next)[0].pendingMemberOverrides).toBeUndefined();
+    expect(selPlans(next)[0].pendingMemberOverrides).toBeUndefined();
   });
 
 });
@@ -372,7 +372,7 @@ describe('applySync — dirty-aware pull', () => {
     const { next } = applyTeamSync(first.next, 'team_1', mapped(), ['points', 'sprint']);
     expect(next.items[0].sprintId).toBeNull(); // preserved, not overwritten
     // Sanity: the sprint still exists
-    expect(selReleases(next)[0].sprints[0].id).toBe(originalSprintId);
+    expect(selPlans(next)[0].sprints[0].id).toBe(originalSprintId);
   });
 
   it('clears a dirty flag once the connector holds the same value (a push restored from a stale backup)', () => {
@@ -491,9 +491,9 @@ describe('applySync — externalUrl (connector deep link)', () => {
 
   it('sets and updates work-stream externalUrl (external wins)', () => {
     const first = applyTeamSync(baseState(), 'team_1', mapped({ workStreams: [wsWithUrl('https://acme.test/browse/EPIC-A')] }));
-    expect(selReleases(first.next)[0].workStreams[0].externalUrl).toBe('https://acme.test/browse/EPIC-A');
+    expect(selPlans(first.next)[0].workStreams[0].externalUrl).toBe('https://acme.test/browse/EPIC-A');
     const { next } = applyTeamSync(first.next, 'team_1', mapped({ workStreams: [wsWithUrl(null)] }));
-    expect(selReleases(next)[0].workStreams[0].externalUrl).toBeNull();
+    expect(selPlans(next)[0].workStreams[0].externalUrl).toBeNull();
   });
 });
 
@@ -607,9 +607,9 @@ describe('applySync — attributes (connector vocabulary)', () => {
       externalId: 'EPIC-A', ...(attributes !== undefined && { attributes }), fields: { name: 'Checkout API' },
     });
     const first = applyTeamSync(baseState(), 'team_1', mapped({ workStreams: [ws({ area: 'payments' })] }));
-    expect(selReleases(first.next)[0].workStreams[0].attributes).toEqual({ area: 'payments' });
+    expect(selPlans(first.next)[0].workStreams[0].attributes).toEqual({ area: 'payments' });
     const { next } = applyTeamSync(first.next, 'team_1', mapped({ workStreams: [ws()] }));
-    expect(selReleases(next)[0].workStreams[0].attributes).toEqual({});
+    expect(selPlans(next)[0].workStreams[0].attributes).toEqual({});
   });
 });
 
@@ -730,7 +730,7 @@ describe('applySync — build catalog', () => {
     const { next, result } = applyTeamSync(baseState(), 'team_1', mapped({
       workStreams: [{ externalId: 'EPIC-A', fields: { name: 'Checkout API', targetBuild: '999' } }],
     }));
-    expect(selReleases(next)[0].workStreams[0].targetBuild).toBe('999');
+    expect(selPlans(next)[0].workStreams[0].targetBuild).toBe('999');
     expect(result.warnings.some((w) => w.includes('999'))).toBe(true);
   });
 });
@@ -744,7 +744,7 @@ describe('applySync — build catalog', () => {
 describe('applySync — against the full Acme fixture payload', () => {
   it('ingests the representative wire payload without warnings', () => {
     const { next, result } = applyTeamSync(baseState(), 'team_1', fixtureTeamPayload());
-    const release = selReleases(next)[0];
+    const release = selPlans(next)[0];
 
     expect(result.warnings).toEqual([]);
     expect(next.items.length).toBeGreaterThan(0);
@@ -769,8 +769,8 @@ describe('applySync — against the full Acme fixture payload', () => {
     const second = applyTeamSync(first.next, 'team_1', fixtureTeamPayload());
 
     expect(second.next.items).toHaveLength(first.next.items.length);
-    expect(selReleases(second.next)[0].workStreams).toHaveLength(selReleases(first.next)[0].workStreams.length);
-    expect(selReleases(second.next)[0].sprints).toHaveLength(selReleases(first.next)[0].sprints.length);
+    expect(selPlans(second.next)[0].workStreams).toHaveLength(selPlans(first.next)[0].workStreams.length);
+    expect(selPlans(second.next)[0].sprints).toHaveLength(selPlans(first.next)[0].sprints.length);
     expect(second.result.created).toBe(0);
   });
 });

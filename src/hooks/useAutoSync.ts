@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { Release } from '../types';
+import type { Plan } from '../types';
 import { getActions } from '../store/store';
 
 /**
@@ -13,7 +13,7 @@ import { getActions } from '../store/store';
  * tab is hidden (a backgrounded tab shouldn't hammer the connector). The interval is
  * torn down and rebuilt when the release or its cadence changes.
  */
-export function useAutoSync(release: Release): void {
+export function useAutoSync(release: Plan): void {
   const minutes = release.connector ? release.autoSyncMinutes ?? null : null;
   const releaseId = release.id;
   const running = useRef(false);

@@ -10,7 +10,8 @@
 //
 // Pure, like derive.ts: `today` is a parameter.
 
-import type { AppState, Release, Roster, WorkItem } from '../types';
+import { planStartISO } from './plan';
+import type { AppState, Plan, Roster, WorkItem } from '../types';
 import type { HealthVerdict, VelocityAttainment } from './derive';
 import { blockedAge, effectiveCodeFreeze, streamHealth, velocityAttainment } from './derive';
 import { assessRelease, assessStreams } from './streamAssessment';
@@ -60,7 +61,7 @@ export interface ReleaseDigest {
   attention: Attention[];
 }
 
-export function releaseDigest(release: Release, team: Roster | undefined, items: WorkItem[], today: string = todayISO()): ReleaseDigest {
+export function releaseDigest(release: Plan, team: Roster | undefined, items: WorkItem[], today: string = todayISO()): ReleaseDigest {
   const muted = new Set(release.workStreams.filter((ws) => ws.muted).map((ws) => ws.id));
   const counted = items.filter((i) => i.workStreamId === null || !muted.has(i.workStreamId));
   const health = streamHealth(counted);
@@ -103,9 +104,9 @@ export function releaseDigest(release: Release, team: Roster | undefined, items:
   return {
     releaseId: release.id,
     name: release.name,
-    teamId: release.teamId,
+    teamId: release.id,
     teamName: team ? team.name : null,
-    startISO: release.startISO,
+    startISO: planStartISO(release),
     endISO,
     freezeISO: effectiveCodeFreeze(release),
     activeSprint: active ? active.name : null,
@@ -149,8 +150,8 @@ export function portfolio(state: AppState, today: string = todayISO(), teamId: s
   const digests = state.teams
     .filter(hasPlan)
     .map((t) => planOf(t, today))
-    .filter((r) => teamId === null || r.teamId === teamId)
-    .map((r) => releaseDigest(r, state.teams.find((t) => t.id === r.teamId), state.items.filter((i) => i.teamId === r.id), today));
+    .filter((r) => teamId === null || r.id === teamId)
+    .map((r) => releaseDigest(r, state.teams.find((t) => t.id === r.id), state.items.filter((i) => i.teamId === r.id), today));
 
   const order = new Map(state.teams.map((t, k) => [t.id, k]));
   const groups = new Map<string, PortfolioTeam>();

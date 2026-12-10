@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { LOCAL_ITEM_TYPES, STATUSES, type Status } from '../types';
 import { between } from '../lib/dates';
-import { getActions, selRelease, selTeam, useStore } from '../store/store';
+import { getActions, selPlan, selTeam, useStore } from '../store/store';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { Icon } from '../components/Icon';
 import { Modal, ModalSplit, PButton, PField, PInput, PointSeg, PSelect } from '../components/primitives';
@@ -20,8 +20,8 @@ export function WorkItemModal({
   presetSprintId?: string;
   onClose: () => void;
 }) {
-  const r = useStore((s) => selRelease(s, releaseId))!;
-  const team = useStore((s) => selTeam(s, r.teamId));
+  const r = useStore((s) => selPlan(s, releaseId))!;
+  const team = useStore((s) => selTeam(s, r.id));
   const defaultSprintId = (() => {
     const a = r.sprints.find((s) => between(new Date().toISOString().slice(0, 10), s.startISO, s.endISO));
     return a ? a.id : (r.sprints[0]?.id ?? null); // active sprint, else first, else backlog

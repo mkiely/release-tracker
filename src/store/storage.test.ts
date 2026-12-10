@@ -5,7 +5,7 @@
 // localStorage — covering the full round-trip: serialize → store → parse →
 // version-check → migrate → return, plus the corrupt-data and quota catch paths.
 
-import { selReleases } from './selectors';
+import { selPlans } from './selectors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEGACY_V33_KEY, LS_KEY, load, persist, stampSprints, stampStartedSprints } from './store';
 import { localSavedAt } from './local';
@@ -69,14 +69,14 @@ describe('load', () => {
     const loaded = load();
     expect(loaded.version).toBe(SCHEMA_VERSION);
     // Seed populates demo content, so this is not an empty store.
-    expect(selReleases(loaded).length).toBeGreaterThan(0);
+    expect(selPlans(loaded).length).toBeGreaterThan(0);
   });
 
   it('returns seed data when the stored JSON is corrupt', () => {
     localStorage.setItem(LS_KEY, '{ not valid json ]');
     const loaded = load();
     expect(loaded.version).toBe(SCHEMA_VERSION);
-    expect(selReleases(loaded).length).toBeGreaterThan(0);
+    expect(selPlans(loaded).length).toBeGreaterThan(0);
   });
 
   it('returns a current-version payload as-is (no migration)', () => {
@@ -133,7 +133,7 @@ describe('load', () => {
     expect(loaded.version).toBe(SCHEMA_VERSION);
     // Did not adopt the unmigratable payload (which had no releases by design);
     // seed restores demo content instead.
-    expect(selReleases(loaded).length).toBeGreaterThan(0);
+    expect(selPlans(loaded).length).toBeGreaterThan(0);
   });
 
   it('removes the deprecated on-build lens key (replaced by ephemeral stream facets)', () => {
@@ -189,16 +189,16 @@ describe('stampStartedSprints', () => {
 
   it('does not freeze a started sprint while the team velocity is unset (0)', () => {
     const out = stampStartedSprints(stateWith(0, null), today);
-    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBeNull(); // stays unstamped, not trapped at 0
+    expect(selPlans(out)[0].sprints[0].plannedVelocity).toBeNull(); // stays unstamped, not trapped at 0
   });
 
   it('freezes a started sprint once a real velocity exists', () => {
     const out = stampStartedSprints(stateWith(40, null), today);
-    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBe(40);
+    expect(selPlans(out)[0].sprints[0].plannedVelocity).toBe(40);
   });
 
   it('re-stamps a stale 0 baseline with the now-set velocity', () => {
     const out = stampStartedSprints(stateWith(40, 0), today);
-    expect(selReleases(out)[0].sprints[0].plannedVelocity).toBe(40); // 0 treated as unstamped
+    expect(selPlans(out)[0].sprints[0].plannedVelocity).toBe(40); // 0 treated as unstamped
   });
 });

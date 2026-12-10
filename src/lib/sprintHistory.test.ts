@@ -1,12 +1,12 @@
-import { selReleases } from '../store/selectors';
+import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { CHRONIC_SLIPS, blockedSinceFromReadings, carryOver, closingStale, historicContention, openingLate, scopeChange, scopeSeries, sprintInjection, sprintReview } from './sprintHistory';
 import { buildSprintReading } from './sprintReadings';
 import { assessRelease } from './streamAssessment';
 import { seed } from './seed';
 import { todayISO } from './dates';
-import { aRelease, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
-import type { Release, Sprint, Roster, WorkItem } from '../types';
+import { aPlan, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
+import type { Plan, Sprint, Roster, WorkItem } from '../types';
 
 // sp1 Mon 13 – Sun 26 Apr, sp2 Mon 27 Apr – Sun 10 May, sp3 Mon 11 – Sun 24 May.
 const sprints = () => [
@@ -20,11 +20,11 @@ const AFTER = '2026-06-01'; // every sprint ended
 /** Give `sprintId` readings built from two snapshots of the items, the way the
  *  stamp would have taken them. */
 function observe(
-  release: Release,
+  release: Plan,
   sprintId: string,
   open: { items: WorkItem[]; dateISO?: string; team?: Roster },
   close: { items: WorkItem[]; dateISO?: string; team?: Roster },
-): Release {
+): Plan {
   return {
     ...release,
     sprints: release.sprints.map((sp): Sprint =>
@@ -39,8 +39,8 @@ function observe(
   };
 }
 
-const base = () => aRelease({ sprints: sprints(), workStreams: [aStream({ id: 'ws1', engineersRequired: 2 }), aStream({ id: 'ws2', name: 'UI', engineersRequired: 2 })] });
-const sp = (r: Release, id: string) => r.sprints.find((s) => s.id === id)!;
+const base = () => aPlan({ sprints: sprints(), workStreams: [aStream({ id: 'ws1', engineersRequired: 2 }), aStream({ id: 'ws2', name: 'UI', engineersRequired: 2 })] });
+const sp = (r: Plan, id: string) => r.sprints.find((s) => s.id === id)!;
 
 describe('reading freshness', () => {
   it('lets an opening run one working day late before flagging it', () => {
@@ -185,7 +185,7 @@ describe('scopeChange', () => {
     return { ...r, workStreams: r.workStreams.map((ws) => (ws.id === 'ws2' ? { ...ws, planningState: state } : ws)) };
   };
   /** Readings for `id` taken while ws2 held `state`, written onto `onto`. */
-  const observeAs = (onto: Release, id: string, state: 'open' | 'complete', open: WorkItem[], close: WorkItem[]) => {
+  const observeAs = (onto: Plan, id: string, state: 'open' | 'complete', open: WorkItem[], close: WorkItem[]) => {
     const taken = observe(posture(state), id, { items: open }, { items: close });
     return { ...onto, sprints: onto.sprints.map((sp) => (sp.id === id ? taken.sprints.find((t) => t.id === id)! : sp)) };
   };
@@ -273,7 +273,7 @@ describe('sprintInjection', () => {
 });
 
 describe('historicContention', () => {
-  const retroOf = (r: Release, items: WorkItem[], t: Roster = team) => assessRelease(r, t, items);
+  const retroOf = (r: Plan, items: WorkItem[], t: Roster = team) => assessRelease(r, t, items);
 
   it('judges an observed sprint by its own record: reservations and roster as they were', () => {
     const items = [anItem({ workStreamId: 'ws1' }), anItem({ workStreamId: 'ws2' })];
@@ -321,7 +321,7 @@ describe('historicContention', () => {
 describe('the seeded story, read back', () => {
   const s = seed();
   const today = todayISO();
-  const rel = (id: string) => selReleases(s).find((r) => r.id === id)!;
+  const rel = (id: string) => selPlans(s).find((r) => r.id === id)!;
   const itemsOf = (id: string) => s.items.filter((i) => i.teamId === id);
 
   it('Nexus: the rate-limiting item is chronic carry-over', () => {
@@ -349,7 +349,7 @@ describe('the seeded story, read back', () => {
   it('every elapsed demo sprint is recorded, not estimated', () => {
     for (const id of ['team_core', 'team_integrations']) {
       const r = rel(id);
-      const team = s.teams.find((t) => t.id === r.teamId);
+      const team = s.teams.find((t) => t.id === r.id);
       const h = historicContention(r, assessRelease(r, team, itemsOf(id)));
       const elapsed = r.sprints.filter((x) => x.startISO <= today).length;
       expect(h.recordedSprints).toBe(elapsed);

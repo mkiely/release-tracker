@@ -3,7 +3,7 @@
 
 import { between, fmtShort, todayISO } from '../lib/dates';
 import { effectiveStreamCodeFreeze, streamFreezeSource, freezeSprintX, isUnpointed, sumPoints } from '../lib/derive';
-import { selRelease, selTeam, useStore } from '../store/store';
+import { selPlan, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
 import { Modal, PButton } from '../components/primitives';
@@ -21,8 +21,8 @@ import styles from './StreamHealthModal.module.css';
 const UNPOINTED_LIST_MAX = 8;
 
 export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: string; wsId: string; onClose: () => void }) {
-  const r = useStore((s) => selRelease(s, releaseId));
-  const team = useStore((s) => (r ? selTeam(s, r.teamId) : undefined));
+  const r = useStore((s) => selPlan(s, releaseId));
+  const team = useStore((s) => (r ? selTeam(s, r.id) : undefined));
   const allItems = useStore((s) => s.items);
   const { openModal } = useApp();
 

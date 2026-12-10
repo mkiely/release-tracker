@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { aConnectorRelease, aMember, aSprint, aStream, aTeam, anEvent } from '../test/factories';
-import type { Release, Team } from '../types';
+import { aConnectorPlan, aMember, aSprint, aStream, aTeam, anEvent } from '../test/factories';
+import type { Plan, Team } from '../types';
 import {
   SHARE_PARAM,
   buildSharePayload,
@@ -10,11 +10,10 @@ import {
 } from './shareRelease';
 import { MAX_URL_LENGTH } from './urlCodec';
 
-const connectorRelease = (overrides: Partial<Release> = {}): Release =>
-  aConnectorRelease({
+const connectorRelease = (overrides: Partial<Plan> = {}): Plan =>
+  aConnectorPlan({
     id: 'rel',
     name: 'Atlas 4.0',
-    teamId: 'team_local',
     externalId: null,
     connector: { type: 'acme', config: { project: 'ATL', board: '42' } },
     workStreams: [aStream({ id: 'ws1', name: 'Payments', externalId: 'EPIC-1', engineersRequired: 2 })],
