@@ -91,7 +91,7 @@ export function reviewReadout(review: SprintReview, today: string): ReviewReadou
 export interface ScopeChangeReadout {
   /** Where the record begins: "Since Kickoff opened". */
   since: string;
-  /** Growth — work that arrived after a stream declared its scope complete. */
+  /** Growth — work that arrived after a stream settled its scope. */
   growth: string;
   /** Unplanned work pulled into sprints already under way. Null with no sprint observed. */
   injection: string | null;
@@ -101,7 +101,7 @@ export interface ScopeChangeReadout {
 
 /**
  * The History tab's account of scope. Three separate statements, never summed: growth
- * (after a stream declared its scope complete), injection (into sprints already under
+ * (after a stream settled its scope), injection (into sprints already under
  * way), and planning progress (tickets written while scope was still open). Null with
  * nothing recorded.
  */
@@ -120,7 +120,7 @@ export function scopeChangeReadout(release: Plan, change: ScopeChange, injection
 
   let growth: string;
   if (!change.everDeclared) {
-    growth = 'No stream has declared its scope complete yet, so every new ticket counts as planning, not growth.';
+    growth = 'No stream has settled its scope yet, so every new ticket counts as planning, not growth.';
   } else if (change.grownPts === 0 && change.cutPts === 0) {
     growth = 'No scope was added after a stream declared it complete.';
   } else {
@@ -128,7 +128,7 @@ export function scopeChangeReadout(release: Plan, change: ScopeChange, injection
       change.grownPts > 0 ? `grew by ${ptsLabel(change.grownPts)} (${list((e) => e.grownPts, '+')})` : '',
       change.cutPts > 0 ? `was cut by ${ptsLabel(change.cutPts)} (${list((e) => e.cutPts, '\u2212')})` : '',
     ].filter(Boolean);
-    growth = `After streams declared their scope complete, scope ${parts.join(' and ')}.`;
+    growth = `After streams settled their scope, scope ${parts.join(' and ')}.`;
   }
 
   const inj =

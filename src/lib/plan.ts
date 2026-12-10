@@ -35,7 +35,8 @@ export const planStartISO = (plan: { sprints: readonly Sprint[] }, fallback: str
   plan.sprints[0]?.startISO ?? fallback;
 
 /** A v33 release read as a plan, for the code that still meets one: the migration,
- *  stamping readings before the move. The team fields come from the release's roster, or stand empty. */
+ *  stamping readings before the move. Its plan-wide freeze is left behind: readings
+ *  don't read deadlines, and the move stamps it onto the streams. The team fields come from the release's roster, or stand empty. */
 export function planOfRelease(release: Release, roster?: Roster): Plan {
   return {
     id: release.id,
@@ -46,7 +47,6 @@ export function planOfRelease(release: Release, roster?: Roster): Plan {
     workStreams: release.workStreams,
     events: release.events,
     sprints: release.sprints,
-    codeFreezeISO: release.codeFreezeISO,
     connector: release.connector,
     sync: release.sync,
     autoSyncMinutes: release.autoSyncMinutes,

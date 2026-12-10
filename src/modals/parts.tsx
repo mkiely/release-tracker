@@ -66,7 +66,7 @@ export function PlanningStateToggle({ value, onChange }: { value: PlanningState;
         options={[
           { value: 'open', label: 'Open', title: 'Planning in progress — under-planned capacity is flagged and can raise the alarm' },
           { value: 'deferred', label: 'Deferred', title: 'Tickets intentionally not written yet (e.g. research pending) — mutes the alarm only' },
-          { value: 'complete', label: 'Scope complete', title: 'All work is defined — reserved capacity beyond the scope reads as over-reservation' },
+          { value: 'complete', label: 'Scope settled', title: 'All work is defined — reserved capacity beyond the scope reads as over-reservation' },
         ]}
       />
       <span className={modalStyles.fieldHint}>

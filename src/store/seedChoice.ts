@@ -18,7 +18,8 @@
 // always produce the same state, which is what lets the seed run every demo release
 // through here.
 
-import { SPRINT_LEN_DAYS, type AppState, type AwaitingSeed, type Release, type Roster, type Team, type WorkItem } from '../types';
+import { SPRINT_LEN_DAYS, type AppState, type AwaitingSeed, type Build, type Release, type Roster, type Team, type WorkItem } from '../types';
+import { stampPlanFreeze } from '../lib/buildDeadline';
 
 /** The releases one team can continue from. `team` is null for a release whose team
  *  is unknown (a connector release imported or never synced): it becomes a team of
@@ -93,7 +94,6 @@ const emptyPlan = (roster: Roster): Team => ({
   workStreams: [],
   events: [],
   sprints: [],
-  codeFreezeISO: null,
   connector: null,
   sync: null,
   autoSyncMinutes: null,
@@ -102,14 +102,13 @@ const emptyPlan = (roster: Roster): Team => ({
 });
 
 /** The team that continues from `r`: its roster, with the release's plan fields. */
-const teamFrom = (roster: Roster, r: Release): Team => ({
+const teamFrom = (roster: Roster, r: Release, builds: readonly Build[]): Team => ({
   ...roster,
-  workStreams: r.workStreams,
+  // A team has no plan-wide freeze (schema v36): the release's moves onto the
+  // streams that planned against it, so no deadline moves on the day of upgrade.
+  workStreams: stampPlanFreeze(r.workStreams, r.codeFreezeISO, builds),
   events: r.events,
   sprints: r.sprints,
-  // TRANSITIONAL (see Team.codeFreezeISO): the release's freeze becomes the team's
-  // default until build freezes arrive, so no deadline moves on the day of upgrade.
-  codeFreezeISO: r.codeFreezeISO,
   connector: r.connector,
   sync: r.sync,
   autoSyncMinutes: r.autoSyncMinutes ?? null,
@@ -126,7 +125,7 @@ const teamFrom = (roster: Roster, r: Release): Team => ({
  * first sync fills in; its id is derived from the release's (`team_<release id>`),
  * so links and tests can find it.
  */
-export function migrateToTeams(seed: AwaitingSeed, choice: SeedChoice = {}): TeamMigration {
+export function migrateToTeams(seed: AwaitingSeed, choice: SeedChoice = {}, builds: readonly Build[] = []): TeamMigration {
   const teams: Team[] = [];
   const redirects: Record<string, string> = {};
   const seeded: Record<string, string> = {};
@@ -147,7 +146,7 @@ export function migrateToTeams(seed: AwaitingSeed, choice: SeedChoice = {}): Tea
       teams.push(emptyPlan(roster));
       continue;
     }
-    teams.push(teamFrom(roster, pick));
+    teams.push(teamFrom(roster, pick, builds));
     chosenTeam.set(pick.id, roster.id);
     seeded[pick.id] = roster.id;
   }
@@ -173,7 +172,7 @@ export function migrateToTeams(seed: AwaitingSeed, choice: SeedChoice = {}): Tea
  */
 export function finishSeedChoice(state: AppState, choice: SeedChoice): { state: AppState; seeded: Record<string, string> } {
   if (!state.awaitingSeed) return { state, seeded: {} };
-  const moved = migrateToTeams(state.awaitingSeed, choice);
+  const moved = migrateToTeams(state.awaitingSeed, choice, state.builds);
   return {
     state: {
       ...state,

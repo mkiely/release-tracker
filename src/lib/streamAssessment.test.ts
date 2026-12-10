@@ -121,7 +121,6 @@ describe('assessStreams', () => {
     // sits in a sprint past the freeze with no window left to land in.
     const today = '2026-07-28';
     const r = aPlan({
-      codeFreezeISO: '2026-08-17',
       workStreams: [aStream({ id: 'ws1', engineersRequired: 1, codeFreezeISO: '2026-07-17' })],
       sprints: [
         aSprint({ id: 'sp1', name: 'S1', startISO: '2026-07-04', endISO: '2026-07-17' }),
@@ -134,8 +133,9 @@ describe('assessStreams', () => {
     expect(preFreezePts).toBe(0);
     expect(postFreezePts).toBe(3);
     expect(forecast.verdict).toBe('at-risk');
-    // The planning chip beside it correctly reports there is nothing left to plan.
-    expect(runway.verdict).toBe('complete');
+    // The planning chip beside it says the deadline has gone with work open. It used
+    // to read "Closed out", which claimed the stream was over.
+    expect(runway.verdict).toBe('past-deadline');
   });
 
   it('reads an empty stream holding engineers as no-work + unplanned, never green', () => {

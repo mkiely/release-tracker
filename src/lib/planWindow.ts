@@ -11,7 +11,7 @@
 // them. Pure and clock-free: `today` is a parameter.
 
 import type { Plan, Sprint, WorkItem, WorkStream } from '../types';
-import { effectiveCodeFreeze, effectiveStreamCodeFreeze } from './derive';
+import { effectiveStreamCodeFreeze, isFinished, planEndISO, streamCloseOut, streamHealth } from './derive';
 
 /**
  * Index of the first sprint in view: `keepEnded` sprints before the current one
@@ -26,35 +26,31 @@ export function windowStartIndex(sprints: readonly Sprint[], today: string, keep
 }
 
 /**
- * Split streams into the ones the plan shows and the finished ones it folds away.
+ * Split streams into the ones the plan shows and the closed-out ones it folds away.
  *
- * A stream folds only when it is COMPLETE — it has items and every one is done —
- * AND its work ended before the window: the latest sprint holding any of its items
- * ended before `windowStartISO`. So a stream doesn't vanish the day it finishes;
- * it leaves once its last sprint scrolls into History. A stream with no items is
- * never complete (nothing was done, not everything), and `planningState: 'complete'`
- * is beside the point here: it says the scope is settled, not that the work is.
- * A finished stream whose items carry no sprint has nothing to date it by, so it
- * folds. `windowStartISO` null (nothing folded) keeps every stream.
+ * A stream folds when it has CLOSED OUT (derive.streamCloseOut): every item done and
+ * its deadline passed — the freeze of the build it aimed at, its own override, or
+ * with neither, the end of the last sprint holding its work. So a stream that
+ * finished early stays on the plan, reading "Closing out", until its build freezes,
+ * and the fold holds exactly the streams whose chip reads "Closed out". (Until v36 it
+ * folded once its last sprint scrolled into History, whatever its chip said.)
+ *
+ * A stream with no items is never finished (nothing was done, not everything), and
+ * `planningState: 'complete'` is beside the point here: it says the scope is settled,
+ * not that the work is.
  */
-export function partitionStreams<W extends Pick<WorkStream, 'id'>>(
+export function partitionStreams<W extends WorkStream>(
+  plan: Plan,
   streams: readonly W[],
-  items: readonly Pick<WorkItem, 'workStreamId' | 'sprintId' | 'status'>[],
-  sprints: readonly Sprint[],
-  windowStartISO: string | null,
+  items: readonly WorkItem[],
+  today: string,
 ): { shown: W[]; completed: W[] } {
-  if (windowStartISO === null) return { shown: [...streams], completed: [] };
-  const endOf = new Map(sprints.map((sp) => [sp.id, sp.endISO] as const));
   const shown: W[] = [];
   const completed: W[] = [];
   for (const ws of streams) {
     const its = items.filter((i) => i.workStreamId === ws.id);
-    const done = its.length > 0 && its.every((i) => i.status === 'Complete');
-    const lastEnd = its.reduce<string | null>((max, i) => {
-      const end = i.sprintId ? endOf.get(i.sprintId) ?? null : null;
-      return end !== null && (max === null || end > max) ? end : max;
-    }, null);
-    (done && (lastEnd === null || lastEnd < windowStartISO) ? completed : shown).push(ws);
+    const closed = isFinished(streamHealth(its)) && streamCloseOut(plan, ws, its, today).closed;
+    (closed ? completed : shown).push(ws);
   }
   return { shown, completed };
 }
@@ -142,18 +138,17 @@ export function workInFlightSpan(plan: Plan, items: readonly WorkItem[], today: 
 /** The plan screen's window as a span: the same sprints and streams it shows. */
 export function windowSpan(plan: Plan, items: readonly WorkItem[], today: string, keepEnded: number): PlanSpan {
   const startIndex = windowStartIndex(plan.sprints, today, keepEnded);
-  const startISO = startIndex > 0 ? plan.sprints[startIndex]?.startISO ?? null : null;
-  const { shown } = partitionStreams(plan.workStreams.filter((ws) => !ws.muted), items, plan.sprints, startISO);
+  const { shown } = partitionStreams(plan, plan.workStreams.filter((ws) => !ws.muted), items, today);
   return { kind: 'window', startIndex, endIndex: Math.max(0, plan.sprints.length - 1), streamIds: shown.map((ws) => ws.id) };
 }
 
-/** The plan cut to a span's sprints. The plan-wide freeze is pinned to the full
- *  plan's, because its fallback is the last sprint's end — cutting the calendar
- *  would otherwise move every deadline that rests on it. */
+/** The plan cut to a span's sprints. The calendar's end is pinned to the full
+ *  plan's (`horizonISO`): it is the deadline of every stream with none of its own,
+ *  and cutting the calendar would otherwise move them all. */
 export function slicePlan(plan: Plan, span: Pick<PlanSpan, 'startIndex' | 'endIndex'>): Plan {
   return {
     ...plan,
-    codeFreezeISO: effectiveCodeFreeze(plan),
+    horizonISO: planEndISO(plan),
     sprints: plan.sprints.slice(span.startIndex, span.endIndex + 1),
   };
 }

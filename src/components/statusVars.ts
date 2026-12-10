@@ -53,10 +53,11 @@ export function verdictVars(v: HealthVerdict): { label: string; tone: 'ok' | 'ri
  * This chip sits BESIDE the delivery verdict, which is what drives two choices here:
  * `planned` reads muted rather than green, so a row with nothing to say doesn't
  * put two greens side by side and only the exceptions draw the eye; and the "no
- * sprints left to plan" verdict is labelled "Closed out" rather than "Complete",
- * which next to a delivery chip would read as "the work is done" — a different and
- * sometimes contradictory claim. (The verdict id stays `complete`: it is persisted
- * in exec-summary snapshots, so only the label moves.)
+ * work done and its deadline passed" verdict is labelled "Closed out" rather than
+ * "Complete", which would repeat the delivery chip beside it. Done with the deadline
+ * still ahead is "Closing out". (The verdict id stays `complete`: it is persisted in
+ * exec-summary snapshots, where it meant "no sprints left to plan" — nearly always
+ * a closed-out stream — so only the meaning tightened.)
  *
  * `planningState` is what produced an under-planned reading, so the chip carries it
  * when it changes the meaning — `deferred` is why an under-planned stream isn't
@@ -71,6 +72,10 @@ export function runwayVars(v: RunwayVerdict, planningState?: PlanningState): { l
   const map = {
     'planned':        { label: 'Planned',        tone: 'muted' as const, status: 'Complete' as const },
     'complete':       { label: 'Closed out',     tone: 'muted' as const, status: 'Complete' as const },
+    // Done, deadline still ahead. Muted like Planned: beside a green Complete it adds
+    // when the stream leaves the plan, not a second verdict.
+    'done':           { label: 'Closing out',    tone: 'muted' as const, status: 'Complete' as const },
+    'past-deadline':  { label: 'Past deadline',  tone: 'risk' as const,  status: 'Blocked' as const },
     'under-planned':  { label: 'Under-planned',  tone: 'risk' as const,  status: 'Blocked' as const },
     'unplanned':      { label: 'Unplanned',      tone: 'muted' as const, status: 'Not Started' as const },
     'unestimated':    { label: 'Unestimated',    tone: 'muted' as const, status: 'Not Started' as const },

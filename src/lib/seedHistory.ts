@@ -30,7 +30,7 @@ export interface SeedStory {
   /** Subjects pulled into their current sprint after it began: absent from that
    *  sprint's opening, present at its close. */
   addedMidSprint?: string[];
-  /** Stream name → the sprint index at whose opening it declared its scope complete.
+  /** Stream name → the sprint index at whose opening it settled its scope.
    *  Before that the stream reads 'open', so the tickets it wrote earlier are planning
    *  progress; from then on it holds its current posture, and any points it gains are
    *  growth. Streams not named hold their current posture throughout. */

@@ -623,7 +623,7 @@ function buildRunwayRows(r: Plan, team: Team | undefined, items: WorkItem[]) {
   return assessStreams(r, team, items).streams.map(({ ws, runway, forecast }) => ({ ws: ws!, runway, forecast }));
 }
 
-/** Release-level reservation balance: pair over-reserved (scope-complete) streams
+/** Release-level reservation balance: pair over-reserved (scope-settled) streams
  *  against at-risk ones to spot reserved engineers that could be redeployed. */
 function runwayReservation(r: Plan, team: Team | undefined, items: WorkItem[]) {
   return reservationBalance(
@@ -641,12 +641,12 @@ function RunwaySection({ r, team, items }: SectionProps) {
   const { openModal } = useApp();
   const rows = buildRunwayRows(r, team, items);
 
-  // Order by urgency: alarms → under-planned → over-reserved → the rest → muted.
+  // Order by urgency: alarms → under-planned / past deadline → over-reserved → the rest → muted.
   // Muted outranks every verdict because it isn't one: the stream took no part in
   // the figures this list is ranking, so however its runway reads, it is not the
   // thing to act on.
   const rank = (x: (typeof rows)[number]) =>
-    x.ws.muted ? 4 : x.runway.alarm ? 0 : x.runway.verdict === 'under-planned' ? 1 : x.runway.verdict === 'over-reserved' ? 2 : 3;
+    x.ws.muted ? 4 : x.runway.alarm ? 0 : x.runway.verdict === 'under-planned' || x.runway.verdict === 'past-deadline' ? 1 : x.runway.verdict === 'over-reserved' ? 2 : 3;
   const ordered = [...rows].sort((a, b) => rank(a) - rank(b));
   const alarms = rows.filter((x) => x.runway.alarm).length;
   const alertTone = statusVars('Blocked');
@@ -658,7 +658,7 @@ function RunwaySection({ r, team, items }: SectionProps) {
       <div className={modalStyles.lede}>
         Forward planning health: is enough work <em>created</em> to fill the capacity each stream is holding for the
         remaining sprints? A large unclaimed runway means a stream is under-planned — and, until work is created, can't be
-        measured at all. A stream marked <em>scope complete</em> flips that reading: leftover capacity is over-reservation.
+        measured at all. A stream marked <em>scope settled</em> flips that reading: leftover capacity is over-reservation.
       </div>
 
       {alarms > 0 && (
@@ -704,7 +704,7 @@ function RunwaySection({ r, team, items }: SectionProps) {
                     <span className={`tag ${styles.tagMicro}`}>deferred</span>
                   )}
                   {ws.planningState === 'complete' && (
-                    <span className={`tag ${styles.tagMicro}`}>scope complete</span>
+                    <span className={`tag ${styles.tagMicro}`}>scope settled</span>
                   )}
                   {ws.muted && (
                     <span className={`tag ${styles.tagMicro}`}>muted</span>
@@ -724,7 +724,7 @@ function RunwaySection({ r, team, items }: SectionProps) {
         Reserved capacity = engineers required × per-engineer velocity over the remaining sprints, up to each stream's code
         freeze. A stream with no items, no estimates, or no engineer count reads as <strong className="t2">un-judgeable</strong> —
         never on-track — because there's nothing to measure yet. <strong className="t2">Deferred</strong> silences the
-        alarm (research pending) but keeps a stream un-judgeable; <strong className="t2">scope complete</strong> treats
+        alarm (research pending) but keeps a stream un-judgeable; <strong className="t2">scope settled</strong> treats
         the created work as the whole scope, so leftover capacity reads as over-reserved and can be offered to at-risk streams.
       </div>
     </>

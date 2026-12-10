@@ -89,6 +89,9 @@ export function WorkStreamChrome({
               {Icon.external}
             </a>
           )}
+          {/* The stream's own settings: engineers, planning status, freeze override.
+              Before this they were reachable here only through a "Not assessed" chip. */}
+          <IconButton icon={Icon.edit} title="Edit work stream — engineers, planning status, freeze override" onClick={onEditStream} />
           <StreamAttrSummary release={r} ws={ws} />
         </div>
       }

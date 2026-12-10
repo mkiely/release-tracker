@@ -53,7 +53,8 @@ function PlanRow({ d, onOpen }: { d: PlanDigest; onOpen?: () => void }) {
           <span className={styles.rowName}>{d.name}</span>
         )}
         <span className={`t3 ${styles.meta}`}>
-          {d.finished ? 'Nothing scheduled ahead' : d.activeSprint ?? 'Not started'} · freeze {fmtShort(d.freezeISO)}
+          {d.finished ? 'Nothing scheduled ahead' : d.activeSprint ?? 'Not started'}
+          {d.freezeISO && <> · next freeze {d.freezeBuild ? `${d.freezeBuild} ` : ''}{fmtShort(d.freezeISO)}</>}
         </span>
         {d.attention.length > 0 && (
           <span className={styles.flags}>
@@ -94,7 +95,7 @@ function PlanRow({ d, onOpen }: { d: PlanDigest; onOpen?: () => void }) {
       <span role="cell" className={`mono ${d.velocity.verdict === 'under' ? styles.risk : ''}`}>
         {d.velocity.pct === null ? dash : `${d.velocity.pct}%`}
       </span>
-      <span role="cell" className="mono" title={d.everDeclared ? undefined : 'No stream has declared its scope complete, so nothing can count as growth yet'}>
+      <span role="cell" className="mono" title={d.everDeclared ? undefined : 'No stream has settled its scope, so nothing can count as growth yet'}>
         {!d.everDeclared ? dash : d.grownPts > 0 ? `+${d.grownPts} pts` : 'none'}
       </span>
       <span role="cell" className="mono">

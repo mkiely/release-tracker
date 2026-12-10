@@ -604,7 +604,7 @@ function RecordedHistory({ h, sprints }: { h: NonNullable<SnapshotPayload['histo
         <span className={styles.caption}>
           Recorded while each sprint ran: its commitment on the first day it was seen, the rest as last seen. Points as
           recorded. A sprint marked * has an incomplete reading; one nobody observed is shown as such — it is never
-          reconstructed. Growth counts only work that arrived after a stream declared its scope complete.
+          reconstructed. Growth counts only work that arrived after a stream settled its scope.
         </span>
       </div>
     </>

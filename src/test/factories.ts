@@ -33,6 +33,7 @@ import type {
   WorkStream,
 } from '../types';
 import { SCHEMA_VERSION } from '../types';
+import { stampPlanFreeze } from '../lib/buildDeadline';
 
 /** Monotonic suffix for factories that must not collide within a test. */
 let seq = 0;
@@ -70,7 +71,6 @@ export function aTeam(over: Partial<Team> = {}): Team {
     workStreams: r.workStreams,
     events: r.events,
     sprints: r.sprints,
-    codeFreezeISO: null,
     connector: null,
     sync: null,
     sprintLengthDays: 14,
@@ -178,7 +178,6 @@ export function aPlan(over: Partial<Plan> = {}): Plan {
     workStreams: r.workStreams,
     events: r.events,
     sprints: r.sprints,
-    codeFreezeISO: null,
     connector: null,
     sync: null,
     catalog: null,
@@ -265,10 +264,10 @@ export function teamsFromReleases(releases: readonly Release[], rosters: readonl
       velocity: roster.velocity,
       externalId: roster.externalId,
       members: roster.members,
-      workStreams: r.workStreams,
+      // As seeding does: a release's plan-wide freeze lands on its streams.
+      workStreams: stampPlanFreeze(r.workStreams, r.codeFreezeISO, []),
       events: r.events,
       sprints: r.sprints,
-      codeFreezeISO: r.codeFreezeISO,
       connector: r.connector,
       sync: r.sync,
       autoSyncMinutes: r.autoSyncMinutes,
@@ -308,7 +307,6 @@ const noPlan = {
   workStreams: [],
   events: [],
   sprints: [],
-  codeFreezeISO: null,
   connector: null,
   sync: null,
   sprintLengthDays: 14,

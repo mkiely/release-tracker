@@ -59,61 +59,57 @@ export interface EventChip {
   critical?: boolean;
 }
 
-/** Sentinel id for the synthesized code-freeze chip — not a real ReleaseEvent. */
+/** Sentinel id for a synthesized build-freeze chip — not a real ReleaseEvent. */
 export const CODE_FREEZE_CHIP_ID = 'code-freeze';
 
 /** Prefix for a work stream's own freeze chip: `code-freeze:<wsId>`. */
 const STREAM_FREEZE_CHIP_PREFIX = 'code-freeze:';
+/** Prefix for a build's freeze chip: `code-freeze:build:<label>`, and for several
+ *  streams' overrides sharing a date: `code-freeze:own:<date>`. Both are checked
+ *  before the stream prefix they extend. */
+const BUILD_FREEZE_CHIP_PREFIX = 'code-freeze:build:';
+const OWN_FREEZE_CHIP_PREFIX = 'code-freeze:own:';
 
-/** What an event chip's id points at: the release freeze editor, one work stream's
- *  freeze override, or (null) a real ReleaseEvent. Callers own the modal mapping —
- *  this keeps the sentinel ids from leaking as magic strings into every hook. */
-export const parseFreezeChipId = (id: string): { kind: 'release' } | { kind: 'stream'; wsId: string } | null => {
-  if (id === CODE_FREEZE_CHIP_ID) return { kind: 'release' };
+/** What an event chip's id points at: the plan's freezes (a build's chip, shared
+ *  overrides, or the stream views' own freeze marker), one work stream's freeze
+ *  override, or (null) a real ReleaseEvent. Callers own the modal mapping — this
+ *  keeps the sentinel ids from leaking as magic strings into every hook. */
+export const parseFreezeChipId = (id: string): { kind: 'plan' } | { kind: 'stream'; wsId: string } | null => {
+  if (id === CODE_FREEZE_CHIP_ID || id.startsWith(BUILD_FREEZE_CHIP_PREFIX) || id.startsWith(OWN_FREEZE_CHIP_PREFIX)) return { kind: 'plan' };
   if (id.startsWith(STREAM_FREEZE_CHIP_PREFIX)) return { kind: 'stream', wsId: id.slice(STREAM_FREEZE_CHIP_PREFIX.length) };
   return null;
 };
 
-/** One chip per work stream whose OWN freeze override (not the inherited release
- *  date) falls inside this sprint. A stream that pins its override to the release
- *  date still gets a chip: the row then agrees with the header's "+N" count, and
- *  the two chips say different things — when the release freezes, and that this
- *  stream is pinned there rather than following it. */
-const streamFreezeChips = (release: Plan, sp: Sprint): EventChip[] =>
-  release.workStreams
-    .filter((ws) => ws.codeFreezeISO != null && between(ws.codeFreezeISO, sp.startISO, sp.endISO))
-    .map((ws) => ({ id: `${STREAM_FREEZE_CHIP_PREFIX}${ws.id}`, label: `${ws.name} freeze`, dateISO: ws.codeFreezeISO!, critical: true }));
+/** The freeze chips landing in this sprint, one per freeze (freezeGroups): a build
+ *  any counted stream is tracking, or overrides sharing a date. A lone override
+ *  leads to its stream; anything shared leads to the plan's freezes. A team has no
+ *  plan-wide freeze (schema v36), so these are the only freezes there are; a stream
+ *  with neither plans to the calendar's end, which needs no chip. Muted streams are
+ *  not this team's work and draw none. */
+const freezeChips = (plan: Plan, sp: Sprint): EventChip[] =>
+  freezeGroups(streamDeadlines(plan))
+    .filter((g) => between(g.dateISO, sp.startISO, sp.endISO))
+    .map((g) => {
+      if (g.build !== null) return { id: `${BUILD_FREEZE_CHIP_PREFIX}${g.build}`, label: `${g.build} freeze`, dateISO: g.dateISO, critical: true };
+      const [only] = g.streams;
+      return g.streams.length === 1
+        ? { id: `${STREAM_FREEZE_CHIP_PREFIX}${only.id}`, label: `${only.name} freeze`, dateISO: g.dateISO, critical: true }
+        : { id: `${OWN_FREEZE_CHIP_PREFIX}${g.dateISO}`, label: `${g.streams.length} streams' freeze`, dateISO: g.dateISO, critical: true };
+    });
 
-/** eventsIn, plus the synthesized freeze chips landing in this sprint: the release's
- *  effective freeze (see effectiveCodeFreeze) and every work-stream override. Without
- *  the latter a stream's own deadline was invisible outside its own screen. */
-export const sprintEventChips = (release: Plan, sp: Sprint): EventChip[] => {
-  const chips: EventChip[] = [...eventsIn(release, sp), ...streamFreezeChips(release, sp)];
-  const freeze = effectiveCodeFreeze(release);
-  if (between(freeze, sp.startISO, sp.endISO)) {
-    chips.push({ id: CODE_FREEZE_CHIP_ID, label: 'Code freeze', dateISO: freeze, critical: true });
-  }
-  return chips.sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
-};
+/** eventsIn, plus the synthesized freeze chips landing in this sprint (freezeChips). */
+export const sprintEventChips = (plan: Plan, sp: Sprint): EventChip[] =>
+  [...eventsIn(plan, sp), ...freezeChips(plan, sp)].sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
 
-/** The work streams overriding the release freeze with their own date, earliest
- *  first — the header readout's "+N" and the freeze editor's listing both need the
- *  names, not just the count. */
-export const freezeOverrides = (release: Plan): Array<{ id: string; name: string; dateISO: string }> =>
-  release.workStreams
-    .filter((ws) => ws.codeFreezeISO != null)
-    .map((ws) => ({ id: ws.id, name: ws.name, dateISO: ws.codeFreezeISO! }))
-    .sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
-
-/** The code-freeze chip for one work stream in a sprint — its own override wins
- *  (see effectiveStreamCodeFreeze), else the release's. Drives the freeze marker in
- *  the work-stream views, which show one stream's own deadline rather than the
- *  release's events. `ws` is null for the Unassigned bucket. Returns null when the
- *  effective freeze doesn't fall inside this sprint's range. */
-export const streamCodeFreezeChip = (release: Plan, sp: Sprint, ws: WorkStream | null): EventChip | null => {
-  const freeze = effectiveStreamCodeFreeze(release, ws);
-  if (!between(freeze, sp.startISO, sp.endISO)) return null;
-  return { id: CODE_FREEZE_CHIP_ID, label: 'Code freeze', dateISO: freeze, critical: true };
+/** The code-freeze chip for one work stream in a sprint: its own deadline (override
+ *  or build, see streamDeadline), when that falls inside this sprint. Drives the
+ *  freeze marker in the work-stream views, which show one stream's deadline rather
+ *  than the plan's events. null for a stream with no deadline of its own — the
+ *  calendar's end isn't a freeze — and for the Unassigned bucket (`ws` null). */
+export const streamCodeFreezeChip = (plan: Plan, sp: Sprint, ws: WorkStream | null): EventChip | null => {
+  const d = ws && streamDeadline(plan, ws);
+  if (!d || !between(d.dateISO, sp.startISO, sp.endISO)) return null;
+  return { id: CODE_FREEZE_CHIP_ID, label: d.build ? `${d.build} freeze` : 'Code freeze', dateISO: d.dateISO, critical: true };
 };
 
 /** Per-status counts (non-zero only) for the segmented status bar. */
@@ -153,6 +149,11 @@ export const UNPOINTED_WARN_SHARE = 0.25;
  *  items are excluded — a finished ticket needs no estimate to plan around. */
 export const isUnpointed = (i: Pick<WorkItem, 'points' | 'status'>): boolean =>
   i.status !== 'Complete' && !(i.points != null && i.points > 0);
+
+/** Every item done: the stream has work, and none of it is open. Unpointed or
+ *  unestimated doesn't matter once it's finished, and nor does the engineer count —
+ *  done is a fact about the items, so it's read before any of those gates. */
+export const isFinished = (h: Pick<StreamHealth, 'itemCount' | 'openCount'>): boolean => h.itemCount > 0 && h.openCount === 0;
 
 /** Days blocked at which an item reads as long-blocked — about a working week. */
 export const BLOCKED_LONG_DAYS = 7;
@@ -208,41 +209,97 @@ export function streamHealth(items: WorkItem[]): StreamHealth {
 
 export type HealthVerdict = 'on-track' | 'at-risk' | 'complete' | 'no-work' | 'unconfigured' | 'unestimated';
 
-/** Effective code check-in deadline for the release: an explicit codeFreezeISO wins;
- *  otherwise it defaults to the last sprint's end (no artificial cutoff). */
-export const effectiveCodeFreeze = (release: Plan): string =>
-  release.codeFreezeISO ?? release.sprints[release.sprints.length - 1]?.endISO ?? todayISO();
+/** The end of a plan's calendar: the deadline of a stream with none of its own,
+ *  and the default window for the plan-level capacity figures. A team has no
+ *  plan-wide freeze (schema v36) — every real freeze is a stream's, through its
+ *  build or its override. `horizonISO` pins it when the calendar has been cut
+ *  (lib/planWindow `slicePlan`). */
+export const planEndISO = (plan: Pick<Plan, 'sprints' | 'horizonISO'>): string =>
+  plan.horizonISO ?? plan.sprints[plan.sprints.length - 1]?.endISO ?? todayISO();
 
-/** Effective code freeze for one work stream, down the deadline ladder
- *  (lib/buildDeadline.ts): its own override; else its target build's freeze (or the
- *  next build in the line, if it missed the target), as the plan view resolved it;
- *  else the plan-wide freeze. `ws` is null for the Unassigned bucket, which has no
- *  target and takes the plan-wide freeze. */
-export const effectiveStreamCodeFreeze = (release: Plan, ws: WorkStream | null): string =>
-  ws?.codeFreezeISO ?? (ws && release.buildDeadlines?.[ws.id]?.dateISO) ?? effectiveCodeFreeze(release);
+/** A stream's deadline of its own, if it has one: its override, else its target
+ *  build's freeze (or the next build in the line, if it missed the target), as the
+ *  plan view resolved it (lib/buildDeadline.ts). `build` names the build behind the
+ *  date — null for an override. null when the stream has neither, and plans to the
+ *  calendar's end instead. */
+export function streamDeadline(plan: Plan, ws: WorkStream): { dateISO: string; build: string | null; source: string } | null {
+  if (ws.codeFreezeISO != null) return { dateISO: ws.codeFreezeISO, build: null, source: 'stream override' };
+  const bd = plan.buildDeadlines?.[ws.id];
+  if (bd?.dateISO != null && bd.build != null) {
+    return { dateISO: bd.dateISO, build: bd.build, source: bd.missed ? `missed ${bd.missed}, tracking ${bd.build}` : `build ${bd.build}` };
+  }
+  return null;
+}
+
+/** Effective code freeze for one work stream, down the deadline ladder: its own
+ *  deadline (streamDeadline), else the plan's calendar end. `ws` is null for the
+ *  Unassigned bucket, which has no target and takes the calendar end. */
+export const effectiveStreamCodeFreeze = (plan: Plan, ws: WorkStream | null): string =>
+  (ws && streamDeadline(plan, ws)?.dateISO) ?? planEndISO(plan);
 
 /** Where a stream's effective freeze comes from, in words: the rung of the ladder
  *  {@link effectiveStreamCodeFreeze} stopped on. For the readouts that print the
  *  date ("Dec 13 (build 264.3)"). */
-export function streamFreezeSource(release: Plan, ws: WorkStream | null): string {
-  if (ws?.codeFreezeISO != null) return 'stream override';
-  const bd = ws ? release.buildDeadlines?.[ws.id] : undefined;
-  if (bd?.dateISO != null) return bd.missed ? `missed ${bd.missed}, tracking ${bd.build}` : `build ${bd.build}`;
+export function streamFreezeSource(plan: Plan, ws: WorkStream | null): string {
+  const own = ws && streamDeadline(plan, ws);
+  if (own) return own.source;
+  const bd = ws ? plan.buildDeadlines?.[ws.id] : undefined;
   if (bd?.missed) return `missed ${bd.missed}, no next build`;
-  return 'release default';
+  return 'calendar end';
 }
 
-/** Every stream whose deadline differs from the plan-wide freeze — through an
- *  override or its build — with where it comes from, earliest first. What the
- *  freeze readout's "+N" counts and its tooltip lists. A stream whose build freezes
- *  on the plan's own date adds nothing to read, so it isn't listed. */
-export const streamDeadlines = (plan: Plan): Array<{ id: string; name: string; dateISO: string; source: string }> => {
-  const planFreeze = effectiveCodeFreeze(plan);
-  return plan.workStreams
-    .map((ws) => ({ id: ws.id, name: ws.name, dateISO: effectiveStreamCodeFreeze(plan, ws), source: streamFreezeSource(plan, ws) }))
-    .filter((d) => d.dateISO !== planFreeze)
+/** One stream's deadline of its own, for the listings that name them. */
+export interface StreamFreeze {
+  id: string;
+  name: string;
+  dateISO: string;
+  /** The build behind the date; null for an override. */
+  build: string | null;
+  source: string;
+}
+
+/** Every counted stream with a deadline of its own — a build it targets or tracks
+ *  after a miss, or an override — earliest first. Muted streams are not this team's
+ *  work and are left out. */
+export const streamDeadlines = (plan: Plan): StreamFreeze[] =>
+  plan.workStreams
+    .filter((ws) => !ws.muted)
+    .flatMap((ws) => {
+      const d = streamDeadline(plan, ws);
+      return d ? [{ id: ws.id, name: ws.name, ...d }] : [];
+    })
     .sort((a, b) => (a.dateISO < b.dateISO ? -1 : a.dateISO > b.dateISO ? 1 : 0));
-};
+
+/** A freeze and the streams it closes: one per build, and one per date that
+ *  streams' own overrides share (the v36 migration gave every stream that read the
+ *  old plan-wide freeze the same override, so they'd otherwise list one by one). */
+export interface FreezeGroup {
+  dateISO: string;
+  /** The build; null for streams' own overrides. */
+  build: string | null;
+  streams: StreamFreeze[];
+}
+
+/** Group stream deadlines into freezes, earliest first — what the plan header, the
+ *  freezes modal and the calendar chips list. Takes the deadlines rather than the
+ *  plan so a caller can narrow them first (to the streams with work left, say). */
+export function freezeGroups(deadlines: readonly StreamFreeze[]): FreezeGroup[] {
+  const groups = new Map<string, FreezeGroup>();
+  for (const d of deadlines) {
+    const key = d.build !== null ? `build:${d.build}` : `own:${d.dateISO}`;
+    const g = groups.get(key);
+    if (g) g.streams.push(d);
+    else groups.set(key, { dateISO: d.dateISO, build: d.build, streams: [d] });
+  }
+  return [...groups.values()].sort((a, b) => (a.dateISO < b.dateISO ? -1 : a.dateISO > b.dateISO ? 1 : 0));
+}
+
+/** The freezes still ahead for the streams with work left, earliest first: what
+ *  the plan header and the portfolio lead with. A finished stream's freeze closes it
+ *  out but asks nothing of the team, so it isn't one to watch. `hasWorkLeft` is the
+ *  caller's, from the items. */
+export const upcomingFreezes = (plan: Plan, hasWorkLeft: (wsId: string) => boolean, today: string = todayISO()): FreezeGroup[] =>
+  freezeGroups(streamDeadlines(plan).filter((d) => d.dateISO >= today && hasWorkLeft(d.id)));
 
 /** Fractional sprint-index x-position of a date across a release's sprints, for the
  *  burndown chart's freeze marker and burn boundary: `i` at the left edge of sprint i,
@@ -269,7 +326,7 @@ export const freezeSprintX = (sprints: Sprint[], dateISO: string): number => {
 export const remainingSprints = (
   release: Plan,
   today: string = todayISO(),
-  freezeISO: string = effectiveCodeFreeze(release),
+  freezeISO: string = planEndISO(release),
 ): Sprint[] => release.sprints.filter((s) => s.endISO >= today && s.startISO <= freezeISO);
 
 /** Fraction of a sprint's capacity that lands before the code freeze: 1 for sprints
@@ -336,7 +393,7 @@ export const releaseCapacity = (
   release: Plan,
   team: Roster | undefined,
   today: string = todayISO(),
-  freezeISO: string = effectiveCodeFreeze(release),
+  freezeISO: string = planEndISO(release),
 ): ReleaseCapacity => {
   const rem = remainingSprints(release, today, freezeISO);
   const teamRemainingCap = rem.reduce((a, sp) => a + sprintVel(team, sp, sp.daysOff) * sprintFreezeFactor(sp, freezeISO), 0);
@@ -360,7 +417,7 @@ export const streamCapacityCtx = (
   // A stream whose deadline differs from the plan-wide one — its own override, or a
   // build deadline — gets its own capacity window; the rest share `baseCtx`.
   const freeze = effectiveStreamCodeFreeze(release, ws);
-  return freeze !== effectiveCodeFreeze(release) ? releaseCapacity(release, team, today, freeze) : baseCtx;
+  return freeze !== planEndISO(release) ? releaseCapacity(release, team, today, freeze) : baseCtx;
 };
 
 // ── Whole-release ledger (retrospective) ────────────────────────────────────
@@ -400,7 +457,7 @@ export interface ReleaseLedger {
 export const releaseLedger = (
   release: Plan,
   team: Roster | undefined,
-  freezeISO: string = effectiveCodeFreeze(release),
+  freezeISO: string = planEndISO(release),
 ): ReleaseLedger => {
   const inWindow = release.sprints.filter((sp) => sp.startISO <= freezeISO);
   const totalCap = inWindow.reduce((a, sp) => a + plannedVel(team, sp) * sprintFreezeFactor(sp, freezeISO), 0);
@@ -605,6 +662,12 @@ export function streamForecast(
 
   const inert = { nominalCap: 0, effectiveEngineers: 0, effectiveCap: 0, shortfallPts: 0, runwaySprints: 0, sprintsShort: 0, contended: false };
 
+  // Finished is finished: every item done needs no estimate and no engineer count to
+  // say so. Before those gates, a done stream with no engineers set read "Not
+  // assessed" while the one beside it read "Complete".
+  if (isFinished(health)) {
+    return { ...base, ...inert, verdict: 'complete', effectiveEngineers: engineersRequired ?? 0, summary: 'All work complete' };
+  }
   // Items exist but none carry points yet — there's nothing to measure, so this is
   // emphatically not "complete". Checked before the other gates because no amount of
   // engineer config makes an unestimated stream assessable.
@@ -691,11 +754,54 @@ export function streamForecast(
 // planned there's nothing to forecast or measure attainment against, so the
 // stream is un-judgeable rather than green. See docs/metrics.md.
 
+/** When a finished stream closes out: it leaves the plan for the Completed fold and
+ *  its planning chip reads "Closed out". See streamCloseOut. */
+export interface CloseOut {
+  /** Its close-out moment has passed. */
+  closed: boolean;
+  /** When it closes (or closed); null when nothing dates it. */
+  dateISO: string | null;
+  /** What closes it, in words: "the 264.3 freeze", "its own freeze". */
+  by: string;
+}
+
+/**
+ * When a finished stream closes out. A stream isn't over when its last item is done
+ * — it shipped when the build it aimed at froze. So it closes out at its deadline:
+ * its own override, else its target build's freeze. A target already frozen (a
+ * missed one, now tracking the next) closed it on the spot. A stream with no
+ * deadline of its own closes when the last sprint holding its work ends; one whose
+ * items carry no sprint has nothing to wait for. Closed once that date has passed —
+ * the day itself still belongs to the freeze, as in lib/buildDeadline.
+ *
+ * Only meaningful for a finished stream (isFinished); callers ask it of those.
+ */
+export function streamCloseOut(
+  plan: Plan,
+  ws: WorkStream,
+  items: readonly Pick<WorkItem, 'sprintId'>[],
+  today: string = todayISO(),
+): CloseOut {
+  const at = (dateISO: string | null, by: string): CloseOut => ({ closed: dateISO === null || dateISO < today, dateISO, by });
+  if (ws.codeFreezeISO != null) return at(ws.codeFreezeISO, 'its own freeze');
+  const bd = plan.buildDeadlines?.[ws.id];
+  if (bd?.missed) return { closed: true, dateISO: null, by: `the ${bd.missed} freeze` };
+  if (bd?.dateISO != null && bd.build != null) return at(bd.dateISO, `the ${bd.build} freeze`);
+  const endOf = new Map(plan.sprints.map((sp) => [sp.id, sp.endISO] as const));
+  const lastEnd = items.reduce<string | null>((max, i) => {
+    const end = i.sprintId ? endOf.get(i.sprintId) ?? null : null;
+    return end !== null && (max === null || end > max) ? end : max;
+  }, null);
+  return at(lastEnd, "its last sprint's end");
+}
+
 export type RunwayVerdict =
   | 'unplanned' // no items at all — nothing to measure (un-judgeable)
   | 'unestimated' // items exist but none carry points (un-judgeable)
   | 'unconfigured' // engineersRequired unset — can't size the held capacity (un-judgeable)
-  | 'complete' // no remaining sprints — nothing left to plan forward
+  | 'complete' // CLOSED OUT: every item done and its deadline passed (see streamCloseOut)
+  | 'done' // every item done, its deadline still ahead: closing out, engineers free
+  | 'past-deadline' // work left, but no sprint remains before its deadline
   | 'under-planned' // held capacity materially exceeds created remaining work (planning still open)
   | 'over-reserved' // planning is COMPLETE, yet reserved engineers exceed the defined scope
   | 'planned'; // created work reasonably fills the held capacity
@@ -719,7 +825,7 @@ export interface StreamRunway {
   /** unclaimedRunway expressed in sprints of this stream's own held capacity. */
   unclaimedSprints: number;
   /** unclaimedRunway when the verdict is `over-reserved` (planning complete, capacity
-   *  held beyond the defined scope), else 0 — the points a scope-complete stream could
+   *  held beyond the defined scope), else 0 — the points a scope-settled stream could
    *  give back. Feeds the release-level reservationBalance roll-up. */
   overReservedPts: number;
   /** perEngineerCap for this stream's window, so the roll-up can convert points of
@@ -768,7 +874,7 @@ export function streamRunway(
   engineersRequired: number | null,
   ctx: ReleaseCapacity,
   contention: StreamContention,
-  opts: { itemsBeyondNext: number; planningState: PlanningState; remainingPreFreezePts?: number },
+  opts: { itemsBeyondNext: number; planningState: PlanningState; remainingPreFreezePts?: number; closeOut?: CloseOut | null },
 ): StreamRunway {
   const { itemsBeyondNext, planningState } = opts;
   const alarmMuted = planningState === 'deferred';
@@ -786,7 +892,21 @@ export function streamRunway(
   };
   const inert = { availableCap: 0, createdRemainingPts: health.remainingPts, unclaimedRunway: 0, unclaimedSprints: 0, alarm: false };
 
-  // A scope-complete stream can legitimately have no/unestimated items (it's declaring
+  // Finished first, as in streamForecast: the reservation and the window it's measured
+  // over stop meaning anything once the work is done. Measuring them anyway read a
+  // stream that finished early as over-reserved (or under-planned): every sprint left
+  // before its deadline counted as capacity held beyond scope, when contention had
+  // already released its engineers. What's left to say is whether it has closed out.
+  if (isFinished(health)) {
+    const co = opts.closeOut;
+    const when = co?.dateISO ? ` (${fmtShort(co.dateISO)})` : '';
+    if (!co || co.closed) {
+      return { ...base, ...inert, verdict: 'complete', judgeable: true, summary: co ? `All work done \xb7 closed out at ${co.by}${when}` : 'All work done \xb7 closed out' };
+    }
+    return { ...base, ...inert, verdict: 'done', judgeable: true, summary: `All work done \xb7 closes out at ${co.by}${when} \xb7 its engineers are free now` };
+  }
+
+  // A scope-settled stream can legitimately have no/unestimated items (it's declaring
   // "this is all the work"), so it skips the "unplanned" gate and flows to the
   // reservation check below — where held-but-unbacked capacity reads as over-reserved.
   if (health.itemCount === 0 && !scopeComplete) {
@@ -801,7 +921,11 @@ export function streamRunway(
     return { ...base, ...inert, verdict: 'unconfigured', judgeable: false, summary: 'Set engineers required to assess planning runway' };
   }
   if (ctx.remainingSprintCount === 0) {
-    return { ...base, ...inert, verdict: 'complete', judgeable: true, summary: 'No sprints remaining — nothing left to plan' };
+    // Not finished (that returned above), so work is left with no sprint to do it in
+    // — unless the stream is empty with its scope settled, which has nothing to miss.
+    return health.remainingPts > 0 || health.unpointedCount > 0
+      ? { ...base, ...inert, verdict: 'past-deadline', judgeable: true, summary: 'No sprints remain before its deadline, with work still open' }
+      : { ...base, ...inert, verdict: 'complete', judgeable: true, summary: 'No sprints remaining — nothing left to plan' };
   }
 
   // Effective capacity: the stream's share after the release-level contention scale,
@@ -829,9 +953,9 @@ export function streamRunway(
     verdict = materialSlack ? 'over-reserved' : 'planned';
     if (verdict === 'over-reserved') {
       const backing = createdRemainingPts / perSprintHeld; // sprints of work the reservation actually has
-      summary = `Scope complete: ~${r0(unclaimedRunway)} pts of reserved capacity beyond defined scope (${engineersRequired} eng holds ~${ctx.remainingSprintCount} sprint${ctx.remainingSprintCount === 1 ? '' : 's'}, scope needs ~${backing.toFixed(1)})`;
+      summary = `Scope settled: ~${r0(unclaimedRunway)} pts of reserved capacity beyond defined scope (${engineersRequired} eng holds ~${ctx.remainingSprintCount} sprint${ctx.remainingSprintCount === 1 ? '' : 's'}, scope needs ~${backing.toFixed(1)})`;
     } else {
-      summary = 'Scope complete: reserved capacity matches defined work';
+      summary = 'Scope settled: reserved capacity matches defined work';
     }
   } else {
     const underPlanned = materialSlack;
@@ -857,9 +981,9 @@ export function streamRunway(
 // ── Reservation balance (work vs engineers assigned) ────────────────────────
 // The release-level pairing of the two per-stream signals: streams that are at-risk
 // (too much work for their reserved engineers) against streams that are over-reserved
-// (scope complete, engineers held beyond the defined work). When both exist, reserved
+// (scope settled, engineers held beyond the defined work). When both exist, reserved
 // engineers could move from the latter to the former — a rebalancing suggestion, not
-// an alarm. Only scope-complete slack counts as movable: an open stream's "unclaimed"
+// an alarm. Only scope-settled slack counts as movable: an open stream's "unclaimed"
 // capacity might just be tickets not written yet, so it isn't offered up.
 
 export interface ReservationInput {
@@ -867,14 +991,14 @@ export interface ReservationInput {
   /** streamForecast.shortfallPts (counted only when the stream is at-risk). */
   shortfallPts: number;
   atRisk: boolean;
-  /** streamRunway.overReservedPts (non-zero only for scope-complete streams). */
+  /** streamRunway.overReservedPts (non-zero only for scope-settled streams). */
   overReservedPts: number;
   /** Per-engineer capacity for the stream's window, to convert points ↔ engineers. */
   perEngineerCap: number;
 }
 
 export interface ReservationBalance {
-  /** Σ engineer-equivalents of over-reserved capacity across scope-complete streams. */
+  /** Σ engineer-equivalents of over-reserved capacity across scope-settled streams. */
   overReservedEngineers: number;
   /** Σ engineer-equivalents of shortfall across at-risk streams. */
   shortEngineers: number;
@@ -890,7 +1014,7 @@ export interface ReservationBalance {
 /** ~half an engineer of slack AND shortfall before a rebalance is worth surfacing. */
 const RESERVATION_ENGINEER_TOLERANCE = 0.5;
 
-/** Pair over-reserved (scope-complete) streams against at-risk ones to spot reserved
+/** Pair over-reserved (scope-settled) streams against at-risk ones to spot reserved
  *  engineers that could be redeployed. Pure; callers supply per-stream forecast/runway
  *  figures. Engineer-equivalents use each stream's own perEngineerCap (freeze overrides
  *  can differ), so points are converted per-stream before summing. */
@@ -910,7 +1034,7 @@ export function reservationBalance(streams: ReservationInput[]): ReservationBala
     overReservedEngineers >= RESERVATION_ENGINEER_TOLERANCE && shortEngineers >= RESERVATION_ENGINEER_TOLERANCE;
   const movable = Math.min(overReservedEngineers, shortEngineers);
   const summary = rebalanceable
-    ? `~${movable.toFixed(1)} eng could shift from ${over.map((s) => s.name).join(', ')} (scope complete) to ${short.map((s) => s.name).join(', ')} (at risk)`
+    ? `~${movable.toFixed(1)} eng could shift from ${over.map((s) => s.name).join(', ')} (scope settled) to ${short.map((s) => s.name).join(', ')} (at risk)`
     : '';
   return {
     overReservedEngineers,

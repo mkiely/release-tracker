@@ -21,16 +21,19 @@ import { todayISO } from './dates';
 import {
   contentionInWindow,
   effectiveStreamCodeFreeze,
+  isFinished,
   forwardContention,
   releaseCapacity,
   releaseLedger,
   remainingByFreeze,
   streamCapacityCtx,
+  streamCloseOut,
   streamContention,
   streamForecast,
   streamHealth,
   streamRunway,
   sumPoints,
+  type CloseOut,
   type ForwardContention,
   type ReleaseCapacity,
   type ReleaseLedger,
@@ -64,6 +67,10 @@ export interface StreamAssessment {
   /** Remaining points parked in sprints starting after it — the work neither verdict
    *  measures, surfaced separately so it can't hide behind a green chip. */
   postFreezePts: number;
+  /** For a finished stream, when it closes out (derive.streamCloseOut); null while
+   *  work is open, and for the Unassigned bucket, which never closes. `closed` is
+   *  what folds a stream into the plan's Completed streams. */
+  closeOut: CloseOut | null;
 }
 
 export interface ReleaseAssessment {
@@ -149,6 +156,7 @@ export function assessStreams(
     // The sprints this stream works in, not the plan's peak: forecast and runway
     // both read it, so they still share one capacity baseline.
     const streamCont = contentionInWindow(forward, team, freezeISO, ctx.contributingCount);
+    const closeOut = ws && isFinished(health) ? streamCloseOut(release, ws, streamItems, today) : null;
     return {
       ws,
       items: streamItems,
@@ -158,11 +166,13 @@ export function assessStreams(
       contention: streamCont,
       preFreezePts,
       postFreezePts,
+      closeOut,
       forecast: withMissedTarget(streamForecast(health, engineersRequired, streamCtx, streamCont, preFreezePts), health, release, ws),
       runway: streamRunway(health, engineersRequired, streamCtx, streamCont, {
         itemsBeyondNext: itemsBeyondNext(streamItems),
         planningState,
         remainingPreFreezePts: preFreezePts,
+        closeOut,
       }),
     };
   });

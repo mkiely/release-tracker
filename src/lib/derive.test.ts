@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamDeadlines, streamFreezeSource, forwardContention, contentionInWindow, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
+import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeGroups, planEndISO, streamCloseOut, upcomingFreezes, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamDeadlines, streamFreezeSource, forwardContention, contentionInWindow, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
 import { addDays, buildSprints, todayISO, workdaysInRange } from './dates';
 import { buildSprintReading } from './sprintReadings';
 import { aPlan, aRoster, aSprint, aStream, aTeamOf, anEvent, anItem } from '../test/factories';
@@ -96,7 +96,6 @@ describe('eventsIn', () => {
       { id: 'e4', label: 'D', dateISO: '2026-05-01', externalId: null }, // outside sprint 1
     ],
     sprints: buildSprints('2026-04-13', {}),
-    codeFreezeISO: null,
     externalId: null,
     connector: null,
     sync: null,
@@ -119,76 +118,126 @@ describe('eventsIn', () => {
 
 describe('sprintEventChips', () => {
   // Sprint 1 = Apr 13–26, Sprint 2 = Apr 27–May 10 (aPlan's default pair).
-  const withStreams = (streams: WorkStream[], codeFreezeISO: string | null = null): Plan =>
-    aPlan({ workStreams: streams, codeFreezeISO, events: [anEvent({ id: 'ev1', label: 'Design review', dateISO: '2026-04-20' })] });
+  const withStreams = (streams: WorkStream[], buildDeadlines: Plan['buildDeadlines'] = undefined): Plan =>
+    aPlan({ workStreams: streams, buildDeadlines, events: [anEvent({ id: 'ev1', label: 'Design review', dateISO: '2026-04-20' })] });
+  const at = (build: string, dateISO: string) => ({ dateISO, build, missed: null });
 
-  it('synthesizes the release freeze chip in the sprint that contains it', () => {
-    const r = withStreams([], '2026-04-24');
-    expect(sprintEventChips(r, r.sprints[0]).map((c) => c.id)).toEqual(['ev1', CODE_FREEZE_CHIP_ID]);
+  it('chips each build a stream tracks once, in the sprint its freeze falls in', () => {
+    const r = withStreams([aStream({ id: 'a', targetBuild: '9.1' }), aStream({ id: 'b', targetBuild: '9.1' })], { a: at('9.1', '2026-04-24'), b: at('9.1', '2026-04-24') });
+    const sp1 = sprintEventChips(r, r.sprints[0]);
+    expect(sp1.map((c) => c.id)).toEqual(['ev1', 'code-freeze:build:9.1']);
+    expect(sp1[1].label).toBe('9.1 freeze');
+    expect(sp1[1].critical).toBe(true);
     expect(sprintEventChips(r, r.sprints[1]).map((c) => c.id)).toEqual([]);
   });
 
-  it('adds a chip for each work stream overriding the freeze in that sprint', () => {
+  it('has no plan-wide chip: a stream with no deadline of its own plans to the calendar end, which draws nothing', () => {
+    const r = withStreams([aStream({ id: 'ws1', codeFreezeISO: null })]);
+    expect(r.sprints.flatMap((sp) => sprintEventChips(r, sp)).map((c) => c.id)).toEqual(['ev1']);
+  });
+
+  it('adds a chip for each stream with its own override, which wins over its build', () => {
     const r = withStreams(
       [
-        aStream({ id: 'ws1', name: 'API', codeFreezeISO: '2026-04-16' }),
+        aStream({ id: 'ws1', name: 'API', codeFreezeISO: '2026-04-16', targetBuild: '9.1' }),
         aStream({ id: 'ws2', name: 'Webhooks', codeFreezeISO: '2026-05-04' }),
-        aStream({ id: 'ws3', name: 'Reporting', codeFreezeISO: null }),
       ],
-      '2026-04-24',
+      { ws1: at('9.1', '2026-04-24') },
     );
-    const sp1 = sprintEventChips(r, r.sprints[0]);
-    // Date-sorted: stream override Apr 16, event Apr 20, release freeze Apr 24.
-    expect(sp1.map((c) => c.id)).toEqual(['code-freeze:ws1', 'ev1', CODE_FREEZE_CHIP_ID]);
-    expect(sp1[0].label).toBe('API freeze');
-    expect(sp1[0].critical).toBe(true);
-    // The later override lands in sprint 2, alone.
+    expect(sprintEventChips(r, r.sprints[0]).map((c) => c.id)).toEqual(['code-freeze:ws1', 'ev1']);
     expect(sprintEventChips(r, r.sprints[1]).map((c) => c.id)).toEqual(['code-freeze:ws2']);
   });
 
-  it('still chips an override pinned to the release freeze date, so the row matches the header count', () => {
-    const r = withStreams([aStream({ id: 'ws1', name: 'API', codeFreezeISO: '2026-04-24' })], '2026-04-24');
-    expect(sprintEventChips(r, r.sprints[0]).map((c) => c.id)).toEqual(['ev1', 'code-freeze:ws1', CODE_FREEZE_CHIP_ID]);
+  it('draws one chip for overrides sharing a date, leading to the plan\'s freezes', () => {
+    const r = withStreams([aStream({ id: 'a', codeFreezeISO: '2026-04-16' }), aStream({ id: 'b', codeFreezeISO: '2026-04-16' })]);
+    const [own] = sprintEventChips(r, r.sprints[0]);
+    expect(own).toMatchObject({ id: 'code-freeze:own:2026-04-16', label: "2 streams' freeze" });
+    expect(parseFreezeChipId(own.id)).toEqual({ kind: 'plan' });
   });
 
-  it('ignores a stream freeze that falls outside every sprint', () => {
-    const r = withStreams([aStream({ id: 'ws1', name: 'API', codeFreezeISO: '2026-06-01' })], '2026-04-24');
-    expect(sprintEventChips(r, r.sprints[0]).some((c) => c.id.startsWith('code-freeze:'))).toBe(false);
-    expect(sprintEventChips(r, r.sprints[1]).some((c) => c.id.startsWith('code-freeze:'))).toBe(false);
+  it('leaves out muted streams, which are not this team\'s work', () => {
+    const r = withStreams([aStream({ id: 'ws1', muted: true, codeFreezeISO: '2026-04-16' })]);
+    expect(sprintEventChips(r, r.sprints[0]).map((c) => c.id)).toEqual(['ev1']);
   });
 });
 
 describe('parseFreezeChipId', () => {
   it('round-trips the ids sprintEventChips emits', () => {
     const r = aPlan({
-      workStreams: [aStream({ id: 'ws_7', name: 'API', codeFreezeISO: '2026-04-16' })],
-      codeFreezeISO: '2026-04-24',
+      workStreams: [aStream({ id: 'ws_7', name: 'API', codeFreezeISO: '2026-04-16' }), aStream({ id: 'ws_8', targetBuild: '9.1' })],
+      buildDeadlines: { ws_8: { dateISO: '2026-04-24', build: '9.1', missed: null } },
       events: [anEvent({ id: 'ev1', dateISO: '2026-04-20' })],
     });
-    const [stream, event, release] = sprintEventChips(r, r.sprints[0]);
+    const [stream, event, build] = sprintEventChips(r, r.sprints[0]);
     expect(parseFreezeChipId(stream.id)).toEqual({ kind: 'stream', wsId: 'ws_7' });
     expect(parseFreezeChipId(event.id)).toBeNull();
-    expect(parseFreezeChipId(release.id)).toEqual({ kind: 'release' });
+    expect(parseFreezeChipId(build.id)).toEqual({ kind: 'plan' });
+    expect(parseFreezeChipId(CODE_FREEZE_CHIP_ID)).toEqual({ kind: 'plan' });
   });
 });
 
-describe('freezeOverrides', () => {
-  it('names the overriding streams, earliest first, and skips inheritors', () => {
-    const r = aPlan({
-      workStreams: [
-        aStream({ id: 'ws1', name: 'API', codeFreezeISO: '2026-05-04' }),
-        aStream({ id: 'ws2', name: 'Inherits', codeFreezeISO: null }),
-        aStream({ id: 'ws3', name: 'Webhooks', codeFreezeISO: '2026-04-16' }),
-      ],
-    });
-    expect(freezeOverrides(r)).toEqual([
-      { id: 'ws3', name: 'Webhooks', dateISO: '2026-04-16' },
-      { id: 'ws1', name: 'API', dateISO: '2026-05-04' },
+describe('freezeGroups / upcomingFreezes', () => {
+  const plan = aPlan({
+    workStreams: [
+      aStream({ id: 'a', name: 'A', targetBuild: '9.1' }),
+      aStream({ id: 'b', name: 'B', targetBuild: '9.1' }),
+      aStream({ id: 'c', name: 'C', codeFreezeISO: '2026-04-16' }),
+      aStream({ id: 'd', name: 'D', targetBuild: '9.2' }),
+      aStream({ id: 'e', name: 'E' }),
+    ],
+    buildDeadlines: {
+      a: { dateISO: '2026-04-24', build: '9.1', missed: null },
+      b: { dateISO: '2026-04-24', build: '9.1', missed: null },
+      d: { dateISO: '2026-05-08', build: '9.2', missed: null },
+    },
+  });
+
+  it('groups streams by build and overrides by date, earliest first, and skips streams with no deadline', () => {
+    expect(freezeGroups(streamDeadlines(plan)).map((g) => [g.build, g.dateISO, g.streams.map((d) => d.id)])).toEqual([
+      [null, '2026-04-16', ['c']],
+      ['9.1', '2026-04-24', ['a', 'b']],
+      ['9.2', '2026-05-08', ['d']],
     ]);
   });
 
-  it('is empty when every stream inherits the release freeze', () => {
-    expect(freezeOverrides(aPlan())).toEqual([]);
+  it('ahead counts only freezes not yet passed, for streams with work left', () => {
+    const open = new Set(['a', 'c', 'd']);
+    expect(upcomingFreezes(plan, (id) => open.has(id), '2026-04-20').map((g) => [g.build, g.streams.map((d) => d.id)])).toEqual([
+      ['9.1', ['a']],
+      ['9.2', ['d']],
+    ]);
+  });
+});
+
+describe('streamCloseOut', () => {
+  // Sprint 1 = Apr 13–26, Sprint 2 = Apr 27–May 10.
+  const plan = (ws: WorkStream, buildDeadlines?: Plan['buildDeadlines']) => aPlan({ workStreams: [ws], buildDeadlines });
+
+  it('waits for its target build to freeze, and closes the day after', () => {
+    const ws = aStream({ id: 'w', targetBuild: '9.1' });
+    const p = plan(ws, { w: { dateISO: '2026-04-24', build: '9.1', missed: null } });
+    expect(streamCloseOut(p, ws, [], '2026-04-24')).toEqual({ closed: false, dateISO: '2026-04-24', by: 'the 9.1 freeze' });
+    expect(streamCloseOut(p, ws, [], '2026-04-25').closed).toBe(true);
+  });
+
+  it('is closed at once when its target already froze, even if it now tracks the next build', () => {
+    const ws = aStream({ id: 'w', targetBuild: '9.0' });
+    const p = plan(ws, { w: { dateISO: '2026-05-08', build: '9.1', missed: '9.0' } });
+    expect(streamCloseOut(p, ws, [], '2026-04-20')).toEqual({ closed: true, dateISO: null, by: 'the 9.0 freeze' });
+  });
+
+  it('follows its own override first', () => {
+    const ws = aStream({ id: 'w', targetBuild: '9.1', codeFreezeISO: '2026-05-01' });
+    const p = plan(ws, { w: { dateISO: '2026-04-24', build: '9.1', missed: null } });
+    expect(streamCloseOut(p, ws, [], '2026-04-28')).toEqual({ closed: false, dateISO: '2026-05-01', by: 'its own freeze' });
+  });
+
+  it('with no deadline, closes when the last sprint holding its work ends; with no sprint, at once', () => {
+    const ws = aStream({ id: 'w' });
+    const p = plan(ws);
+    expect(streamCloseOut(p, ws, [{ sprintId: 'sp1' }, { sprintId: 'sp2' }], '2026-05-10').closed).toBe(false);
+    expect(streamCloseOut(p, ws, [{ sprintId: 'sp1' }, { sprintId: 'sp2' }], '2026-05-11').closed).toBe(true);
+    expect(streamCloseOut(p, ws, [{ sprintId: null }], '2026-04-13').closed).toBe(true);
   });
 });
 
@@ -389,10 +438,10 @@ describe('forward capacity-fit health', () => {
     const active: Sprint = aSprint({ id: 'a', name: 'A', startISO: addDays(today, -5), endISO: addDays(today, 9) });
     const f1: Sprint = aSprint({ id: 'f1', name: 'F1', startISO: addDays(today, 10), endISO: addDays(today, 23) });
     const f2: Sprint = aSprint({ id: 'f2', name: 'F2', startISO: addDays(today, 24), endISO: addDays(today, 37) });
-    return aPlan({ id: 'r', name: 'R', workStreams: [], events: [], sprints: [past, active, f1, f2], codeFreezeISO: null });
+    return aPlan({ id: 'r', name: 'R', workStreams: [], events: [], sprints: [past, active, f1, f2] });
   };
 
-  const hp = (remainingPts: number, itemCount = 1): StreamHealth => ({ itemCount, totalPts: remainingPts, donePts: 0, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 });
+  const hp = (remainingPts: number, itemCount = 1): StreamHealth => ({ itemCount, totalPts: remainingPts, donePts: 0, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: remainingPts > 0 ? itemCount : 0, unpointedCount: 0 });
 
   describe('remainingSprints', () => {
     it('excludes fully-past sprints and includes the active + future ones', () => {
@@ -421,26 +470,30 @@ describe('forward capacity-fit health', () => {
     // Fixed-date sprints (not today-relative) so proration math is deterministic.
     const sp1 = sprint('2026-04-13', '2026-04-26'); // Mon–Sun, 10 business days
     const sp2 = sprint('2026-04-27', '2026-05-10'); // Mon–Sun, 10 business days
-    const freezeRelease = (codeFreezeISO: string | null): Plan => ({
+    // The plan-level window ends at the calendar's end; `horizonISO` pins that end
+    // where a test needs it earlier (as slicePlan does), standing in for the
+    // plan-wide freeze these cases were written against before v36.
+    const freezeRelease = (horizonISO: string | null): Plan => ({
       ...aRoster({ id: 'r', name: 'R' }),
-      workStreams: [], events: [], sprints: [sp1, sp2], codeFreezeISO,
+      workStreams: [], events: [], sprints: [sp1, sp2],
+      ...(horizonISO ? { horizonISO } : {}),
       externalId: null, connector: null, sync: null, sprintLengthDays: 14,
     });
     const ws = (codeFreezeISO?: string | null): WorkStream => aStream({ id: 'ws', name: 'W', codeFreezeISO });
     const before = '2026-04-01'; // "today" earlier than both sprints — both are remaining
 
-    describe('effectiveCodeFreeze', () => {
-      it('defaults to the last sprint end when unset', () => {
-        expect(effectiveCodeFreeze(freezeRelease(null))).toBe(sp2.endISO);
+    describe('planEndISO', () => {
+      it('is the last sprint end', () => {
+        expect(planEndISO(freezeRelease(null))).toBe(sp2.endISO);
       });
 
-      it('uses the explicit override when set', () => {
-        expect(effectiveCodeFreeze(freezeRelease('2026-04-20'))).toBe('2026-04-20');
+      it('is the pinned horizon when the calendar was cut', () => {
+        expect(planEndISO(freezeRelease('2026-04-20'))).toBe('2026-04-20');
       });
     });
 
     describe('effectiveStreamCodeFreeze', () => {
-      it('inherits the release date when the stream has no override', () => {
+      it('falls to the calendar end when the stream has no deadline of its own', () => {
         expect(effectiveStreamCodeFreeze(freezeRelease('2026-04-20'), ws(null))).toBe('2026-04-20');
       });
 
@@ -448,7 +501,7 @@ describe('forward capacity-fit health', () => {
         expect(effectiveStreamCodeFreeze(freezeRelease('2026-04-20'), ws('2026-05-05'))).toBe('2026-05-05');
       });
 
-      it('inherits the release date for the Unassigned bucket (ws null)', () => {
+      it('takes the calendar end for the Unassigned bucket (ws null)', () => {
         expect(effectiveStreamCodeFreeze(freezeRelease('2026-04-20'), null)).toBe('2026-04-20');
       });
     });
@@ -467,7 +520,7 @@ describe('forward capacity-fit health', () => {
         expect(ctx.teamRemainingCap).toBe(100);
       });
 
-      it('is unaffected when codeFreezeISO is null (defaults to the last sprint end)', () => {
+      it('runs to the last sprint end by default', () => {
         const ctx = releaseCapacity(freezeRelease(null), team(1, 100), before);
         expect(ctx.remainingSprintCount).toBe(2);
         expect(ctx.teamRemainingCap).toBe(200);
@@ -568,15 +621,20 @@ describe('forward capacity-fit health', () => {
       expect(f.verdict).toBe('complete');
     });
 
+    it('is complete when all done even with no engineers set, or nothing ever estimated', () => {
+      const done: StreamHealth = { itemCount: 3, totalPts: 0, donePts: 0, remainingPts: 0, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 };
+      expect(streamForecast(done, null, ctx(), noContention).verdict).toBe('complete');
+    });
+
     it('is unestimated when items exist but none carry points', () => {
-      const noPoints: StreamHealth = { itemCount: 4, totalPts: 0, donePts: 0, remainingPts: 0, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 };
+      const noPoints: StreamHealth = { itemCount: 4, totalPts: 0, donePts: 0, remainingPts: 0, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 4, unpointedCount: 4 };
       const f = streamForecast(noPoints, 2, ctx(), noContention);
       expect(f.verdict).toBe('unestimated');
       expect(f.summary).toContain('4 items');
     });
 
     it('reports unestimated before engineers are even configured', () => {
-      const noPoints: StreamHealth = { itemCount: 1, totalPts: 0, donePts: 0, remainingPts: 0, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 };
+      const noPoints: StreamHealth = { itemCount: 1, totalPts: 0, donePts: 0, remainingPts: 0, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 1, unpointedCount: 1 };
       const f = streamForecast(noPoints, null, ctx(), noContention);
       expect(f.verdict).toBe('unestimated');
       expect(f.summary).toContain('1 item');
@@ -645,7 +703,7 @@ describe('forward capacity-fit health', () => {
     const opts = (over: Partial<{ itemsBeyondNext: number; planningState: 'open' | 'deferred' | 'complete' }> = {}) => ({ itemsBeyondNext: 2, planningState: 'open' as const, ...over });
     // A fully-estimated health with custom remaining (totalPts == remaining + done).
     const estimated = (remainingPts: number, donePts = 0, itemCount = 3): StreamHealth =>
-      ({ itemCount, totalPts: remainingPts + donePts, donePts, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 });
+      ({ itemCount, totalPts: remainingPts + donePts, donePts, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: remainingPts > 0 ? itemCount : 0, unpointedCount: 0 });
 
     it('is unplanned (un-judgeable) when the stream has no items', () => {
       const r = streamRunway(hp(0, 0), 2, ctx(), noContention, opts());
@@ -656,7 +714,7 @@ describe('forward capacity-fit health', () => {
     });
 
     it('is unestimated (un-judgeable) when items exist but carry no points', () => {
-      const noPoints: StreamHealth = { itemCount: 4, totalPts: 0, donePts: 0, remainingPts: 0, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 };
+      const noPoints: StreamHealth = { itemCount: 4, totalPts: 0, donePts: 0, remainingPts: 0, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 4, unpointedCount: 4 };
       const r = streamRunway(noPoints, 2, ctx(), noContention, opts());
       expect(r.verdict).toBe('unestimated');
       expect(r.judgeable).toBe(false);
@@ -702,18 +760,29 @@ describe('forward capacity-fit health', () => {
       expect(r.summary).toContain('muted');
     });
 
-    it('never reads "0 remaining" as on-track: a finished-but-undersized stream is under-planned', () => {
-      // All created work complete (remaining 0) but capacity is still held for 3 sprints.
-      const r = streamRunway(estimated(0, 30), 2, ctx(), noContention, opts({ itemsBeyondNext: 0 }));
-      expect(r.verdict).toBe('under-planned');
-      expect(r.createdRemainingPts).toBe(0);
-      expect(r.unclaimedRunway).toBe(60);
+    it('reads a finished stream as closing out while its deadline is ahead, never under-planned or over-reserved', () => {
+      // All created work complete but capacity is still held for 3 sprints. Before v36
+      // this read under-planned (open) or over-reserved (scope settled): every sprint
+      // left before the deadline counted as held capacity nothing used.
+      const closeOut = { closed: false, dateISO: '2026-06-05', by: 'the 9.1 freeze' };
+      for (const planningState of ['open', 'complete'] as const) {
+        const r = streamRunway(estimated(0, 30), 2, ctx(), noContention, { ...opts({ itemsBeyondNext: 0, planningState }), closeOut });
+        expect(r.verdict).toBe('done');
+        expect(r.overReservedPts).toBe(0);
+        expect(r.alarm).toBe(false);
+        expect(r.summary).toContain('closes out at the 9.1 freeze');
+      }
     });
 
-    it('is complete when no sprints remain', () => {
+    it('reads a finished stream past its close-out as closed out, whatever its engineer count', () => {
+      const closeOut = { closed: true, dateISO: '2026-04-10', by: 'the 9.0 freeze' };
+      expect(streamRunway(estimated(0, 30), null, ctx(), noContention, { ...opts(), closeOut }).verdict).toBe('complete');
+    });
+
+    it('is past its deadline when no sprints remain and work is open', () => {
       const over: ReleaseCapacity = { remainingSprintCount: 0, teamRemainingCap: 0, contributingCount: 4, perEngineerCap: 0 };
       const r = streamRunway(estimated(50), 2, over, noContention, opts());
-      expect(r.verdict).toBe('complete');
+      expect(r.verdict).toBe('past-deadline');
       expect(r.judgeable).toBe(true);
     });
 
@@ -762,7 +831,7 @@ describe('forward capacity-fit health', () => {
     const ctx = () => releaseCapacity(calRelease(), team(4, 40)); // perEngineerCap 30, 3 sprints
     const noContention = streamContention([], 4);
     const estimated = (remainingPts: number, donePts = 0, itemCount = 3): StreamHealth =>
-      ({ itemCount, totalPts: remainingPts + donePts, donePts, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 });
+      ({ itemCount, totalPts: remainingPts + donePts, donePts, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: remainingPts > 0 ? itemCount : 0, unpointedCount: 0 });
 
     it('forecast: post-freeze work does not inflate the at-risk shortfall', () => {
       // 80 pts remaining but only 50 land before the freeze; cap 60. Measured on the
@@ -814,11 +883,11 @@ describe('forward capacity-fit health', () => {
     });
   });
 
-  describe('scope-complete → over-reserved', () => {
+  describe('scope-settled → over-reserved', () => {
     const ctx = () => releaseCapacity(calRelease(), team(4, 40)); // perEngineerCap 30, 3 sprints
     const noContention = streamContention([], 4);
     const estimated = (remainingPts: number, donePts = 0, itemCount = 3): StreamHealth =>
-      ({ itemCount, totalPts: remainingPts + donePts, donePts, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: 0, unpointedCount: 0 });
+      ({ itemCount, totalPts: remainingPts + donePts, donePts, remainingPts, blockedPts: 0, pct: 0, pointsByStatus: [], openCount: remainingPts > 0 ? itemCount : 0, unpointedCount: 0 });
     const opts = (planningState: 'open' | 'deferred' | 'complete', over = {}) => ({ itemsBeyondNext: 0, planningState, ...over });
 
     it('reads over-reserved (not under-planned) when scope is complete and capacity is slack', () => {
@@ -827,7 +896,7 @@ describe('forward capacity-fit health', () => {
       expect(r.verdict).toBe('over-reserved');
       expect(r.overReservedPts).toBe(50);
       expect(r.alarm).toBe(false);
-      expect(r.summary).toContain('Scope complete');
+      expect(r.summary).toContain('Scope settled');
     });
 
     it('reads planned (green) when scope is complete and capacity matches', () => {
@@ -836,7 +905,7 @@ describe('forward capacity-fit health', () => {
       expect(r.overReservedPts).toBe(0);
     });
 
-    it('a scope-complete stream with no items is over-reserved, not unplanned', () => {
+    it('a scope-settled stream with no items is over-reserved, not unplanned', () => {
       const r = streamRunway(estimated(0, 0, 0), 2, ctx(), noContention, opts('complete'));
       expect(r.verdict).toBe('over-reserved');
       expect(r.overReservedPts).toBe(60);
@@ -851,7 +920,7 @@ describe('forward capacity-fit health', () => {
   });
 
   describe('reservationBalance', () => {
-    it('suggests moving reserved engineers from scope-complete slack to at-risk shortfall', () => {
+    it('suggests moving reserved engineers from scope-settled slack to at-risk shortfall', () => {
       const bal = reservationBalance([
         { name: 'Infra', shortfallPts: 0, atRisk: false, overReservedPts: 60, perEngineerCap: 30 }, // 2 eng slack
         { name: 'Checkout', shortfallPts: 30, atRisk: true, overReservedPts: 0, perEngineerCap: 30 }, // 1 eng short
@@ -934,7 +1003,7 @@ describe('releaseLedger', () => {
   it('excludes sprints starting after the freeze and prorates the straddling one', () => {
     const r = calRelease();
     const freeze = addDays(todayISO(), 15); // inside f1
-    r.codeFreezeISO = freeze;
+    r.horizonISO = freeze;
     const led = releaseLedger(r, team(1, 100));
     expect(led.sprintCount).toBe(3); // f2 starts after the freeze
     const f1 = r.sprints[2];
@@ -967,7 +1036,6 @@ describe('velocityAttainment', () => {
       aSprint({ id: 'e2', name: 'Sprint 2', startISO: addDays(today, -28), endISO: addDays(today, -15) }),
       aSprint({ id: 'a', name: 'Sprint 3', startISO: addDays(today, -5), endISO: addDays(today, 9) }),
     ],
-    codeFreezeISO: null,
     sprintLengthDays: 14,
   } as Plan);
 
@@ -1055,7 +1123,7 @@ describe('velocitySuggestion', () => {
   const today = todayISO();
   const mkRelease = (): Plan => ({
     ...aRoster({ id: 'r', name: 'R' }),
-    workStreams: [], events: [], codeFreezeISO: null, connector: null, sync: null, sprintLengthDays: 14,
+    workStreams: [], events: [], connector: null, sync: null, sprintLengthDays: 14,
     sprints: [
       aSprint({ id: 'e1', name: 'S1', startISO: addDays(today, -56), endISO: addDays(today, -43), plannedVelocity: 40 }),
       aSprint({ id: 'e2', name: 'S2', startISO: addDays(today, -42), endISO: addDays(today, -29), plannedVelocity: 40 }),
@@ -1150,23 +1218,19 @@ describe('blockedAge', () => {
 });
 
 describe('streamDeadlines', () => {
-  it('lists the streams whose deadline differs from the plan freeze, with its source, earliest first', () => {
+  it('lists every stream with a deadline of its own, with its build and source, earliest first', () => {
     const plan = aPlan({
-      codeFreezeISO: '2026-05-01',
       workStreams: [
-        aStream({ id: 'same', name: 'Same', targetBuild: '1.0' }),
         aStream({ id: 'build', name: 'Build', targetBuild: '1.1' }),
         aStream({ id: 'own', name: 'Own', codeFreezeISO: '2026-04-20' }),
         aStream({ id: 'none', name: 'None' }),
+        aStream({ id: 'muted', name: 'Muted', codeFreezeISO: '2026-04-14', muted: true }),
       ],
-      buildDeadlines: {
-        same: { dateISO: '2026-05-01', build: '1.0', missed: null },
-        build: { dateISO: '2026-05-15', build: '1.1', missed: null },
-      },
+      buildDeadlines: { build: { dateISO: '2026-05-15', build: '1.1', missed: null } },
     });
     expect(streamDeadlines(plan)).toEqual([
-      { id: 'own', name: 'Own', dateISO: '2026-04-20', source: 'stream override' },
-      { id: 'build', name: 'Build', dateISO: '2026-05-15', source: 'build 1.1' },
+      { id: 'own', name: 'Own', dateISO: '2026-04-20', build: null, source: 'stream override' },
+      { id: 'build', name: 'Build', dateISO: '2026-05-15', build: '1.1', source: 'build 1.1' },
     ]);
   });
 });
@@ -1261,9 +1325,9 @@ describe('assessStreams with staggered deadlines', () => {
 });
 
 describe('a missed target with no next build', () => {
-  it('falls to the plan freeze and says why', () => {
-    const plan = aPlan({ codeFreezeISO: '2026-05-01', workStreams: [aStream({ id: 'w', targetBuild: '9.0' })], buildDeadlines: { w: { dateISO: null, build: null, missed: '9.0' } } });
-    expect(effectiveStreamCodeFreeze(plan, plan.workStreams[0])).toBe('2026-05-01');
+  it('falls to the calendar end and says why', () => {
+    const plan = aPlan({ workStreams: [aStream({ id: 'w', targetBuild: '9.0' })], buildDeadlines: { w: { dateISO: null, build: null, missed: '9.0' } } });
+    expect(effectiveStreamCodeFreeze(plan, plan.workStreams[0])).toBe(plan.sprints[1].endISO);
     expect(streamFreezeSource(plan, plan.workStreams[0])).toBe('missed 9.0, no next build');
     expect(streamDeadlines(plan)).toEqual([]);
   });

@@ -305,7 +305,7 @@ export interface SnapshotPayload {
   history?: {
     reviews: SnapshotReview[];
     /** The History tab's three statements, pre-worded: growth after a stream declared
-     *  its scope complete, work pulled into running sprints, and planning progress.
+     *  its scope settled, work pulled into running sprints, and planning progress.
      *  Narrowed to the shared streams, since the growth line names them. */
     scope: { since: string; growth: string; injection: string | null; planning: string | null };
     /** Still-open items that ended a sprint unfinished, in the shared streams. */

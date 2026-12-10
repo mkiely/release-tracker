@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Release Tracker Schema",
   "description": "Machine-readable schema for Release Tracker application data model. Used for building translation adapters to other backend ticketing systems. The major version tracks SCHEMA_VERSION in src/types.ts (guarded by src/schema.test.ts); the wire contract between the app and the sync service lives separately in packages/sync-contract/openapi.yaml.",
-  "version": "35.0.0",
+  "version": "36.0.0",
   "definitions": {
     "Member": {
       "type": "object",
@@ -98,11 +98,6 @@
           },
           "description": "Sprints in the team's plan, ordered by startISO ascending. Demo (local) plans default to 8 two-week sprints; connector plans may have any count or duration."
         },
-        "codeFreezeISO": {
-          "type": ["string", "null"],
-          "format": "date",
-          "description": "Transitional (schema 34): the plan-wide code freeze carried over from the seed release. Since schema 35 a stream with a dated target build plans against that build's freeze (Build.freezeISO); this is the fallback below it. WorkStream.codeFreezeISO stays the app-side override above both."
-        },
         "connector": {
           "oneOf": [
             {
@@ -159,7 +154,7 @@
           "description": "Transient, one-shot reattach hint set only on a release freshly imported from a share link: the sharer's app-owned nonContributing flag per synced member, keyed by member externalId. The team is unbound at import time, so these wait here until the first sync creates the members and seeds their flag (over the connector's value), then are cleared. Absent otherwise."
         }
       },
-      "required": ["id", "name", "velocity", "members", "externalId", "workStreams", "events", "sprints", "codeFreezeISO", "connector", "sync", "sprintLengthDays"],
+      "required": ["id", "name", "velocity", "members", "externalId", "workStreams", "events", "sprints", "connector", "sync", "sprintLengthDays"],
       "additionalProperties": false
     },
     "Build": {
@@ -235,7 +230,7 @@
         "codeFreezeISO": {
           "type": ["string", "null"],
           "format": "date",
-          "description": "App-owned enrichment: overrides the stream's deadline (its target build's freeze, else the plan's code freeze) for this stream alone (e.g. an infra stream that must lock down ahead of feature streams). Optional — absence/null means it inherits Release.codeFreezeISO. Survives connector sync."
+          "description": "App-owned enrichment: this stream's own deadline, overriding its target build's freeze (e.g. an infra stream that must lock down ahead of feature streams). Optional — absence/null means its target build's freeze, else the end of the team's calendar. Since schema 36 a team has no plan-wide freeze: the v36 migration moved it here, onto the streams that read it. Survives connector sync."
         }
       },
       "required": ["id", "name", "externalId", "engineersRequired", "planningState", "muted", "externalUrl", "targetBuild"],
@@ -729,6 +724,11 @@
             },
             "required": ["dateISO", "build", "missed"]
           }
+        },
+        "horizonISO": {
+          "type": "string",
+          "format": "date",
+          "description": "VIEW-ONLY (schema 36), never stored: where the calendar ends for deadline purposes, set only when a plan's sprints are cut for a snapshot (lib/planWindow slicePlan). Absent = the last sprint's end. A stream with no deadline of its own plans against it."
         }
       }
     },
@@ -921,7 +921,7 @@
   "constants": {
     "SCHEMA_VERSION": {
       "type": "integer",
-      "value": 35,
+      "value": 36,
       "description": "Current schema version for localStorage persistence"
     },
     "DEFAULT_SPRINT_COUNT": {

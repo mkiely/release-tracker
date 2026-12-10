@@ -14,8 +14,12 @@
 //   1. the stream's own codeFreezeISO override — app-owned, always wins;
 //   2. its target build's freeze, or the next open build in the line if it was missed
 //      (this module);
-//   3. the plan-wide default: the team's transitional codeFreezeISO, then the last
-//      sprint's end.
+//   3. the plan's calendar end (derive.planEndISO): a stream with no deadline of its
+//      own plans against everything still scheduled.
+//
+// Until schema v36 rung 3 was a plan-wide freeze the team carried from its seed
+// release. With builds dated per stream it named nothing real, so the migration
+// moved it onto the streams that read it (`stampPlanFreeze` below) and dropped it.
 //
 // A build is FROZEN once its freeze date has passed or the connector retired it. A
 // frozen target is missed whether or not the stream's work is finished — a finished
@@ -84,4 +88,23 @@ export function buildDeadlines(
     if (d) out[ws.id] = d;
   }
   return out;
+}
+
+/**
+ * Carry a retired plan-wide freeze onto the streams that planned against it, as
+ * their own override, so no deadline moves when the plan-wide value goes. A stream
+ * read it when it had no override and no dated target: no target, one the catalog
+ * doesn't know, or one it hasn't dated. Streams with a dated target keep their
+ * build's freeze. (A target that is missed with no later build also fell to the
+ * plan-wide value; that needs today's date to tell, and now falls to the calendar's
+ * end instead.)
+ *
+ * Used by the v35 → v36 migration and by seeding a team from a legacy release.
+ */
+export function stampPlanFreeze(workStreams: readonly WorkStream[], freezeISO: string | null, builds: readonly Build[]): WorkStream[] {
+  if (freezeISO == null) return [...workStreams];
+  const dated = new Set(builds.filter((b) => b.freezeISO !== null).map((b) => b.label));
+  return workStreams.map((ws) =>
+    ws.codeFreezeISO == null && !(ws.targetBuild && dated.has(ws.targetBuild)) ? { ...ws, codeFreezeISO: freezeISO } : ws,
+  );
 }

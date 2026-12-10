@@ -4,6 +4,7 @@ import { missingCapabilities } from '../lib/connectorFields';
 import { SyncControls } from './AppChrome';
 import chromeStyles from './AppChrome.module.css';
 import { fmtShort } from '../lib/dates';
+import type { FreezeGroup } from '../lib/derive';
 import { FacetBar } from './FacetBar';
 import { ScreenScaffold } from './ScreenScaffold';
 import { Icon } from './Icon';
@@ -22,16 +23,14 @@ import styles from './TeamChrome.module.css';
  *  a title attribute that runs past a handful of lines stops being read. */
 const FREEZE_TOOLTIP_MAX = 6;
 
-/** Tooltip for the freeze readout: the plan-wide date, then every stream with a
- *  deadline of its own — a build it targets, a missed build it now tracks, or an
- *  override — and when. The count alone left the "+N" undiscoverable. */
-function freezeTitle(codeFreezeISO: string, deadlines: Array<{ name: string; dateISO: string; source: string }>): string {
-  const head = `Plan code freeze ${fmtShort(codeFreezeISO)}`;
-  if (deadlines.length === 0) return `${head}. Click to edit.`;
-  const lines = deadlines.slice(0, FREEZE_TOOLTIP_MAX).map((d) => `\xb7 ${d.name} — ${fmtShort(d.dateISO)} (${d.source})`);
-  const rest = deadlines.length - lines.length;
+/** Tooltip for the freeze readout: every freeze still ahead for a stream with work
+ *  left, and the streams it closes. The readout can only name the first. */
+function freezeTitle(freezes: FreezeGroup[]): string {
+  if (freezes.length === 0) return 'No freeze ahead for a stream with work left. Click to see every freeze.';
+  const lines = freezes.slice(0, FREEZE_TOOLTIP_MAX).map((g) => `\xb7 ${g.build ?? 'Own deadline'} — ${fmtShort(g.dateISO)}: ${g.streams.map((d) => d.name).join(', ')}`);
+  const rest = freezes.length - lines.length;
   if (rest > 0) lines.push(`\xb7 +${rest} more`);
-  return [head, `${deadlines.length} work stream${deadlines.length === 1 ? ' has its' : 's have their'} own deadline:`, ...lines, 'Click to edit.'].join('\n');
+  return ['Freezes ahead:', ...lines, 'Click to see every freeze.'].join('\n');
 }
 
 type TeamChromeProps = Pick<
@@ -63,8 +62,7 @@ type TeamChromeProps = Pick<
   | 'onNewEvent'
   | 'onNewStream'
   | 'onEditCodeFreeze'
-  | 'codeFreezeISO'
-  | 'streamDeadlines'
+  | 'upcomingFreezes'
   | 'onSync'
   | 'onPush'
 > & { children: ReactNode };
@@ -102,8 +100,7 @@ export function TeamChrome({
   onNewEvent,
   onNewStream,
   onEditCodeFreeze,
-  codeFreezeISO,
-  streamDeadlines,
+  upcomingFreezes,
   onSync,
   onPush,
   children,
@@ -161,21 +158,28 @@ export function TeamChrome({
             </>
           )}
           <span style={{ opacity: 0.5 }}>·</span>
-          {/* Code freeze reads as state, not a command: it's the date the whole plan
-              hangs off and it almost never changes, so it states its value here
-              instead of hiding behind a button that showed nothing. */}
+          {/* The next freeze reads as state, not a command: it's the date the nearest
+              work hangs off. A team has no plan-wide freeze, so it's the earliest one
+              ahead among streams with work left; "+N" counts the rest. */}
           <button
             type="button"
             className={styles.freezeTag}
             onClick={onEditCodeFreeze}
-            title={freezeTitle(codeFreezeISO, streamDeadlines)}
+            title={freezeTitle(upcomingFreezes)}
           >
             {Icon.snowflake}
-            Freeze {fmtShort(codeFreezeISO)}
-            {streamDeadlines.length > 0 && (
-              <span className="mono" style={{ fontSize: 'var(--rt-fs-micro)', fontWeight: 'var(--rt-fw-semibold)', marginLeft: 2 }}>
-                +{streamDeadlines.length}
-              </span>
+            {upcomingFreezes.length > 0 ? (
+              <>
+                Freeze {upcomingFreezes[0].build ? `${upcomingFreezes[0].build} · ` : ''}
+                {fmtShort(upcomingFreezes[0].dateISO)}
+                {upcomingFreezes.length > 1 && (
+                  <span className="mono" style={{ fontSize: 'var(--rt-fs-micro)', fontWeight: 'var(--rt-fw-semibold)', marginLeft: 2 }}>
+                    +{upcomingFreezes.length - 1}
+                  </span>
+                )}
+              </>
+            ) : (
+              'No freeze ahead'
             )}
           </button>
           {degraded.length > 0 && (

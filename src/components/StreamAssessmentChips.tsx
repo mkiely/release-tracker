@@ -119,4 +119,4 @@ export function StreamAssessmentChips({
 }
 
 const planningLabel = (p: PlanningState): string =>
-  p === 'complete' ? 'scope complete' : p === 'deferred' ? 'deferred' : 'open';
+  p === 'complete' ? 'scope settled' : p === 'deferred' ? 'deferred' : 'open';

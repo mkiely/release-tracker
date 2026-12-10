@@ -104,8 +104,9 @@ const STREAMS: StreamCase[] = [
   },
   {
     name: 'Search Revamp',
-    covers: 'Finished early: every item complete, scope declared complete and its engineers released (0), so it reads done and the summary of work in flight leaves it out.',
+    covers: 'Finished early: every item complete ahead of the 3.0 freeze, scope settled and its engineers released (0). It reads Complete · Awaiting freeze until 3.0 freezes, then Closed out, and the summary of work in flight leaves it out.',
     occupancy: '22133.......',
+    targetBuild: 'Halcyon 3.0',
     engineersRequired: 0,
     planningState: 'complete',
     points: [3, 2, 5, 3],
@@ -113,7 +114,7 @@ const STREAMS: StreamCase[] = [
   },
   {
     name: 'API Gateway',
-    covers: "Declared its scope complete in sprint 4, then grew (the History tab's growth), holds more engineers than its scope needs (over-reserved), and owns the chronic carry-over item.",
+    covers: "Declared its scope settled in sprint 4, then grew (the History tab's growth), holds more engineers than its scope needs (over-reserved), and owns the chronic carry-over item.",
     occupancy: '1111121.....',
     engineersRequired: 1,
     planningState: 'complete',
@@ -185,6 +186,7 @@ const STREAMS: StreamCase[] = [
     covers: 'Real work with no estimates: the bar draws but never fills, and the verdict is unestimated rather than a guess.',
     occupancy: '....233.....',
     engineersRequired: 1,
+    targetBuild: 'Halcyon 3.0',
     points: null,
     statuses: ['Complete', 'In Progress', 'Not Started'],
     subjects: ['Spike: event sourcing for ledger', 'Spike: edge caching vendors', 'Spike: on-device ML ranking', 'Spike: GraphQL federation', 'Spike: passkeys', 'Spike: WASM image pipeline', 'Spike: cost of multi-region', 'Spike: feature-flag vendor'],
@@ -194,6 +196,7 @@ const STREAMS: StreamCase[] = [
     covers: 'An engineer held against no work at all: the unplanned verdict, and the prompt to write the work.',
     occupancy: '............',
     engineersRequired: 1,
+    targetBuild: 'Halcyon 3.0',
     points: [],
     subjects: [],
   },
@@ -216,7 +219,7 @@ const STORY: SeedStory = {
     'Security audit findings: triage and assign': [5],
   },
   addedMidSprint: ['Define third-party cookie deprecation plan'],
-  // API Gateway wrote its tickets as it went, then declared its scope complete at
+  // API Gateway wrote its tickets as it went, then settled its scope at
   // sprint 4. What it gained after that is growth; everything before is planning.
   // Search Revamp declared complete as its last tickets went in, so it never grew.
   declaredComplete: { 'API Gateway': 3, 'Search Revamp': 4 },
@@ -434,7 +437,6 @@ export function seed(today: string = todayISO()): AppState {
   PLACED.forEach((p) => add(p));
 
   const builds = demoBuilds(today);
-  const freeze30 = builds.find((b) => b.label === 'Halcyon 3.0')!.freezeISO;
   const at = (offset: number) => addDays(start, offset);
 
   const team: Team = {
@@ -453,8 +455,6 @@ export function seed(today: string = todayISO()): AppState {
       { id: 'ev_demo_6', label: 'GA', dateISO: at(PLAN_DAYS - 3), externalId: null },
     ],
     sprints,
-    // The plan-wide default deadline, for streams with no target build: 3.0's.
-    codeFreezeISO: freeze30,
     connector: null,
     sync: null,
     sprintLengthDays: SPRINT_LEN_DAYS,
