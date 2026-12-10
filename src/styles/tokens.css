@@ -97,6 +97,11 @@
      release, so every extra pixel buys both calendar resolution and room for a long
      work-stream name before it truncates. Near-full-bleed on purpose. */
   --rt-modal-w-timeline: min(1680px, 96vw);
+  /* Ceiling for the document-style pages that centre a column (the summary viewer,
+     Home's team list). The app's own screens run full-bleed and don't read it. It
+     used to be 1040px, which left half a wide monitor empty; prose inside keeps its
+     own ch cap, so widening this buys room for tables and charts, not line length. */
+  --rt-page-max-w: 1680px;
 }
 
 :root[data-theme="dark"] {

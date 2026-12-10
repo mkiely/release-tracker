@@ -202,14 +202,14 @@ export function HomeView({
             )}
           </div>
         </div>
-        <div style={{ width: '100%', maxWidth: 920 }}>
+        <div className={styles.teams}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
             <span className="tag">Your teams · {releases.length}</span>
           </div>
           {releases.length === 0 ? (
             <EmptyState style={{ padding: 30 }}>No teams yet — connect one above.</EmptyState>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
+            <div className={styles.teamGrid}>
               {releases.map((d) => (
                 <ReleaseCard
                   key={d.release.id}
