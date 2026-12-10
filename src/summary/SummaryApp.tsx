@@ -4,8 +4,8 @@
 // router, no connector knowledge — it runs as a static page (e.g. a GitHub Page).
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import type { SnapshotPayload } from '../lib/releaseSnapshot';
-import { SNAPSHOT_PARAM, decodeSnapshot } from '../lib/releaseSnapshot';
+import type { SnapshotPayload } from '../lib/planSnapshot';
+import { SNAPSHOT_PARAM, decodeSnapshot } from '../lib/planSnapshot';
 import type { PortfolioPayload } from '../lib/portfolioSnapshot';
 import { PORTFOLIO_PARAM, decodePortfolio } from '../lib/portfolioSnapshot';
 import { supportsUrlCodec } from '../lib/urlCodec';
@@ -19,21 +19,21 @@ import { SummaryView } from './SummaryView';
 import { PortfolioSummaryView } from './PortfolioSummaryView';
 import styles from './summary.module.css';
 
-/** What a link (or a pasted value) opens: a release summary or a portfolio. */
-type Opened = { kind: 'release'; payload: SnapshotPayload } | { kind: 'portfolio'; payload: PortfolioPayload };
+/** What a link (or a pasted value) opens: a team's summary or a portfolio. */
+type Opened = { kind: 'team'; payload: SnapshotPayload } | { kind: 'portfolio'; payload: PortfolioPayload };
 /** Which remembered item is on screen. */
-type OpenRef = { kind: 'release' | 'portfolio'; id: string };
+type OpenRef = { kind: 'team' | 'portfolio'; id: string };
 
 const hasLinkParam = (hash: string) => hash.includes(`${SNAPSHOT_PARAM}=`) || hash.includes(`${PORTFOLIO_PARAM}=`);
 
-/** Parse an `#s=` (release) or `#p=` (portfolio) fragment, or null. Tolerates a
+/** Parse an `#s=` (team) or `#p=` (portfolio) fragment, or null. Tolerates a
  *  leading `#` and other hash params in any order. */
 async function openedFromHash(hash: string): Promise<Opened | null> {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
   const s = params.get(SNAPSHOT_PARAM);
   if (s) {
     const payload = await decodeSnapshot(s);
-    return payload ? { kind: 'release', payload } : null;
+    return payload ? { kind: 'team', payload } : null;
   }
   const p = params.get(PORTFOLIO_PARAM);
   if (p) {
@@ -45,7 +45,7 @@ async function openedFromHash(hash: string): Promise<Opened | null> {
 
 /** Remember an opened link and say where it lives. */
 function remember(o: Opened): OpenRef {
-  if (o.kind === 'release') return { kind: 'release', id: rememberSummary(o.payload).summaryId };
+  if (o.kind === 'team') return { kind: 'team', id: rememberSummary(o.payload).summaryId };
   return { kind: 'portfolio', id: rememberPortfolio(o.payload).portfolioId };
 }
 
@@ -104,14 +104,14 @@ function useLibrary(): { summaries: SnapshotPayload[]; portfolios: PortfolioPayl
 }
 
 /** Read a pasted string — a full link (`…#s=` or `…#p=`), a bare fragment, or the
- *  raw encoded value on its own, which is tried as a release summary and then as a
+ *  raw encoded value on its own, which is tried as a team's summary and then as a
  *  portfolio (the two payload shapes can't be mistaken for each other). */
 async function openedFromPaste(input: string): Promise<Opened | null> {
   const t = input.trim();
   const m = t.match(/[#?&]([sp])=([^&\s]+)/);
   if (m) return openedFromHash(`#${m[1]}=${m[2]}`);
-  const release = await decodeSnapshot(t);
-  if (release) return { kind: 'release', payload: release };
+  const summary = await decodeSnapshot(t);
+  if (summary) return { kind: 'team', payload: summary };
   const portfolio = await decodePortfolio(t);
   return portfolio ? { kind: 'portfolio', payload: portfolio } : null;
 }
@@ -177,13 +177,13 @@ function LibraryIndex({ onOpen }: { onOpen: (ref: OpenRef) => void }) {
           </div>
           <div className={styles.libList}>
             {portfolios.map((p) => {
-              const n = p.teams.reduce((a, t) => a + t.releases.length, 0);
+              const n = p.plans.length;
               return (
                 <div key={p.portfolioId} className={`card ${styles.libRow}`} onClick={() => onOpen({ kind: 'portfolio', id: p.portfolioId })}>
                   <div className={styles.libMain}>
                     <span className={styles.libName}>Portfolio · {p.title}</span>
                     <span className={styles.libSub}>
-                      {n} release{n === 1 ? '' : 's'} · generated {fmtLong(p.generatedAtISO.slice(0, 10))}
+                      {n} team{n === 1 ? '' : 's'} · generated {fmtLong(p.generatedAtISO.slice(0, 10))}
                     </span>
                   </div>
                   <div className={styles.libRight}>
@@ -214,16 +214,16 @@ function LibraryIndex({ onOpen }: { onOpen: (ref: OpenRef) => void }) {
       ) : summaries.length === 0 ? null : (
         <>
           <div className={styles.header}>
-            <h1 className="t-title">Release summaries</h1>
+            <h1 className="t-title">Team summaries</h1>
             <div className={styles.headerMeta}>Remembered on this device · newest first</div>
           </div>
           <div className={styles.libList}>
             {summaries.map((s) => (
-              <div key={s.summaryId} className={`card ${styles.libRow}`} onClick={() => onOpen({ kind: 'release', id: s.summaryId })}>
+              <div key={s.summaryId} className={`card ${styles.libRow}`} onClick={() => onOpen({ kind: 'team', id: s.summaryId })}>
                 <div className={styles.libMain}>
                   <span className={styles.libName}>{s.name}</span>
                   <span className={styles.libSub}>
-                    {s.teamName ? `${s.teamName} · ` : ''}
+                    {s.teamName && s.teamName !== s.name ? `${s.teamName} · ` : ''}
                     {s.dateRange} · generated {fmtLong(s.generatedAtISO.slice(0, 10))}
                   </span>
                 </div>
@@ -302,7 +302,7 @@ export function SummaryApp() {
   const back = useCallback(() => setOpenRef(null), []);
 
   const current =
-    openRef?.kind === 'release' ? summaries.find((s) => s.summaryId === openRef.id) ?? null : null;
+    openRef?.kind === 'team' ? summaries.find((s) => s.summaryId === openRef.id) ?? null : null;
   const currentPortfolio =
     openRef?.kind === 'portfolio' ? portfolios.find((p) => p.portfolioId === openRef.id) ?? null : null;
   const hasSummary = (id: string) => summaries.some((s) => s.summaryId === id);
@@ -343,7 +343,7 @@ export function SummaryApp() {
           portfolio={currentPortfolio}
           onBack={back}
           hasSummary={hasSummary}
-          onOpenSummary={(id) => open({ kind: 'release', id })}
+          onOpenSummary={(id) => open({ kind: 'team', id })}
         />
       ) : (
         <LibraryIndex onOpen={open} />

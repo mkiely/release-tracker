@@ -20,8 +20,9 @@ import { createKeyedPrefs } from './persisted';
  * release, leaving out ones carried in from a prior build), and it was the
  * default. A team's plan carries nothing in, so it went; a stored `current-build`
  * or `all-builds` is no longer valid and reads as the default, which is what both
- * now mean. What a team's share should scope by is Phase 5's question
- * (docs/team-timeline.md).
+ * now mean. Phase 5 (docs/team-timeline.md) kept these two: a team's summary
+ * already narrows itself to the work in flight, so a third time-based scope would
+ * only repeat that.
  */
 export type ExportScope = 'all' | 'filters';
 

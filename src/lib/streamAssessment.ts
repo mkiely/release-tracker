@@ -225,9 +225,14 @@ export interface SprintAllocation {
 
 export interface ReleaseRetro {
   ledger: ReleaseLedger;
-  /** Contention across every stream that carried work — complete streams included,
-   *  so finishing can never improve the verdict. */
+  /** The busiest sprint's reading: over-allocated when any sprint was. Counted from
+   *  the streams holding work in each sprint, complete ones included, so finishing
+   *  can never improve the verdict. A sum over every stream that ever carried work
+   *  would charge streams that never overlapped against each other — and on a team's
+   *  continuing calendar, against every stream it has ever had. */
   contention: StreamContention;
+  /** The sprint `contention` reads, or null when no sprint held work. */
+  peakSprint: Sprint | null;
   /** One entry per *counted* work stream, release order. Two exclusions: the
    *  Unassigned bucket, which holds no reservation and so cannot contend (its points
    *  are still in `totalPts` when the caller supplies them), and muted streams, which
@@ -285,14 +290,6 @@ export function assessRelease(
     };
   });
 
-  // The one substantive difference from the forward view: `totalPts > 0` where
-  // assessStreams uses `remainingPts > 0`. A stream that finished still consumed
-  // engineers for the part of the release it ran in, so it still counts here.
-  const contention = streamContention(
-    streams.filter((s) => s.engineersRequired != null && s.totalPts > 0).map((s) => s.engineersRequired!),
-    ledger.contributingCount,
-  );
-
   // Which streams held work in each sprint. Every item counts, complete or not —
   // the same completion-invariance the release-level figure relies on.
   const streamsBySprint = new Map<string, Set<string>>();
@@ -317,10 +314,22 @@ export function assessRelease(
     };
   });
 
+  // The headline is the busiest sprint. A stream that finished still consumed
+  // engineers in the sprints it ran in, so it still counts in those.
+  const judged = perSprint.filter((s) => !s.idle);
+  const peak = judged.reduce<SprintAllocation | null>(
+    (best, s) => (best == null || s.contention.totalRequired > best.contention.totalRequired ? s : best),
+    null,
+  );
+  const contention: StreamContention = peak
+    ? { ...peak.contention, overAllocated: judged.some((s) => s.contention.overAllocated) }
+    : streamContention([], ledger.contributingCount);
+
   const totalPts = sumPoints(countedItems);
   return {
     ledger,
     contention,
+    peakSprint: peak ? peak.sprint : null,
     streams,
     perSprint,
     overbookedSprints: perSprint.filter((s) => s.contention.overAllocated).length,

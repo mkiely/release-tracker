@@ -1,14 +1,14 @@
-// Executive-summary snapshot of a release — a frozen, self-contained analysis
+// Executive-summary snapshot of a team's plan — a frozen, self-contained analysis
 // carried entirely in a URL hash, viewable in the standalone summary page with no
 // backend, no app state, and no connector knowledge.
 //
-// This is the inverse of shareRelease.ts. That link carries *inputs* (connector
+// This is the inverse of sharePlan.ts. That link carries *inputs* (connector
 // config + local metadata) and the recipient re-syncs to rehydrate live data. A
 // snapshot instead carries *outputs*: the derivation results (capacity, velocity,
 // per-stream status counts + health) precomputed at share time, because the
 // recipient has no work items to run derivations over. Crucially it embeds status
 // *counts*, never items — so a snapshot structurally cannot leak a work item's
-// key, subject, or description. It works for local and connector releases alike.
+// key, subject, or description. It works for local and connected plans alike.
 //
 // Payload: JSON → deflate → URL-safe string (see lib/urlCodec), carried in the URL
 // *hash* (`#s=`) rather than a query param. The fragment is never sent to any host
@@ -16,6 +16,7 @@
 // if the viewer is hosted somewhere with request logging.
 
 import { planStartISO } from './plan';
+import { slicePlan, windowSpan, workInFlightSpan, type PlanSpan } from './planWindow';
 import { MAX_URL_LENGTH, decodeJson, encodeJson } from './urlCodec';
 import type { HealthVerdict, RunwayVerdict, VelocityAttainment, VelocitySuggestion } from './derive';
 import {
@@ -50,9 +51,11 @@ export const SNAPSHOT_PARAM = 's';
  *  `segments`, one per unbroken run of work; v9 adds per-stream `openCount` /
  *  `unpointedCount` and the `overall.unpointed` roll-up; v10 adds the recorded sprint
  *  history — the `history` block, per-stream `burn.actual`, and `recorded`/`contributing`
- *  on `wholeRelease.perSprint`; v11 adds the `blocked` tally. Older payloads still
- *  decode — the viewer guards the added fields and defaults them. */
-export const SNAPSHOT_VERSION = 11;
+ *  on `wholeRelease.perSprint`; v11 adds the `blocked` tally; v12 is a TEAM's plan
+ *  over a span (`span`: the work in flight, or the plan screen's window), and the
+ *  `wholeRelease` headline reads the busiest sprint. Older payloads still decode —
+ *  the viewer guards the added fields and defaults them. */
+export const SNAPSHOT_VERSION = 12;
 
 /** One recorded reading on a stream's burn line: [x, remaining, scope, hollow]. `x` is
  *  the fractional sprint position (freezeSprintX's axis); hollow is 1 for a late or
@@ -163,6 +166,11 @@ export interface SnapshotPayload {
   name: string;
   teamName: string | null;
   dateRange: string;
+  /** v12: which sprints this summary covers. 'work' is the work in flight; 'window'
+   *  is the plan screen's window, used when the work in flight didn't fit a link —
+   *  `workStartISO` then says where the work in flight actually began. Absent before
+   *  v12, when a summary covered its release's whole calendar. */
+  span?: { kind: PlanSpan['kind']; startISO: string; endISO: string; workStartISO?: string };
   connectorLabel: string | null;
   /** Names of the team's contributing members (nonContributing excluded), for the
    *  comma-delimited roster shown up top. Empty when the release has no bound team. */
@@ -221,18 +229,21 @@ export interface SnapshotPayload {
    *  yet still absent from pre-v2 payloads and guarded by hand). */
   wholeRelease?: {
     contributingCount: number;
-    /** Σ engineersRequired over every stream that carried work — complete ones
-     *  included, which is what makes it immune to completion. */
+    /** Engineers reserved in the busiest sprint, by the streams holding work in it —
+     *  complete ones included, which is what makes it immune to completion. Before
+     *  v12, a sum over every stream that carried work. */
     totalRequired: number;
+    /** v12: the busiest sprint's name. */
+    peakSprint?: string;
     overAllocated: boolean;
     /** totalRequired − contributingCount when over (0 otherwise). */
     over: number;
     /** contributingCount − totalRequired when within capacity (0 otherwise). */
     headroom: number;
-    /** Engineers reserved by streams held back from a scoped share. Contention is a
-     *  whole-team figure assessed over the entire release, so on a filtered share the
-     *  headline can exceed the rows listed below it; this is what reconciles the two.
-     *  0 on an unscoped share. */
+    /** Engineers reserved, in the busiest sprint, by streams held back from a scoped
+     *  share. Contention is a whole-team figure, so on a filtered share the headline
+     *  can exceed the rows listed below it; this is what reconciles the two. 0 on an
+     *  unscoped share. */
     outOfScopeRequired: number;
     /** Capacity the release had in total: Σ planned velocity over every sprint
      *  starting on/before the freeze, prorated at it. Started sprints contribute
@@ -309,13 +320,21 @@ export interface BuildSnapshotOptions {
   connectorLabel?: string | null;
   now?: string;
   /** Restrict the snapshot to these work-stream ids — the release view's active
-   *  stream facets (build + connector-declared), mirroring what {@link releaseToTSV}
+   *  stream facets (build + connector-declared), mirroring what {@link planToTSV}
    *  does for the export. Streams outside the set are dropped from the per-stream
    *  sections, the capacity/contention math, and the release-level completion
    *  rollup, so the summary reflects exactly what's on screen. Team-level metrics
    *  (sprint capacity/velocity, velocity attainment) stay unfiltered. Null/undefined
    *  = every stream. The Unassigned bucket is never stream-filtered. */
   visibleStreamIds?: ReadonlySet<string> | null;
+  /** The sprints and streams to cover (lib/planWindow). Sprint-indexed figures —
+   *  the sprint table, series, timeline, burn lines, velocity, history and the
+   *  retrospective — read only the span's sprints; streams outside it are dropped
+   *  like a share scope drops them. Forecasts still read the whole plan: they look
+   *  forward from today, whatever the summary shows. Absent: the whole calendar. */
+  span?: PlanSpan | null;
+  /** With a 'window' span: where the work in flight began, for the viewer to say. */
+  workStartISO?: string;
 }
 
 /** Remove streamForecast's trailing "· team overbooked [dates] (N req / M avail)" clause.
@@ -330,21 +349,25 @@ function stripOverbook(summary: string): string {
 const stripUnpointed = (summary: string): string => summary.replace(/\s*·\s*\d+ open items? not yet pointed/, '');
 
 /**
- * Build a frozen executive-summary snapshot from a release. Runs the same
- * derivations the release view uses, then serializes their *outputs*. Unlike
- * shareRelease, this works for local releases too — the snapshot is self-contained
+ * Build a frozen executive-summary snapshot from a team's plan. Runs the same
+ * derivations the plan screens use, then serializes their *outputs*. Unlike
+ * sharePlan, this works for local plans too — the snapshot is self-contained
  * and never re-syncs.
  *
- * `items` should be the release's work items; `team` its bound team (for capacity
+ * `items` should be the team's work items; `team` the team itself (for capacity
  * and velocity). Pure and store-free.
  */
 export function buildSnapshot(
-  release: Plan,
+  plan: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   opts: BuildSnapshotOptions = {},
 ): SnapshotPayload {
   const today = opts.now ?? todayISO();
+  const span = opts.span ?? null;
+  // `release` is what the summary SHOWS: the span's sprints. `plan` stays whole for
+  // the forward assessment, which must see every sprint still to come.
+  const release = span ? slicePlan(plan, span) : plan;
   // Compute the active sprint from `today` directly (activeSprint() reads the real
   // clock and isn't injectable) so the snapshot is deterministic and testable.
   const active = release.sprints.find((sp) => between(today, sp.startISO, sp.endISO)) ?? null;
@@ -357,7 +380,8 @@ export function buildSnapshot(
 
   // Active stream facets (build + connector-declared): drop hidden streams from the
   // per-stream sections and the contention math, exactly as the TSV export does.
-  const visible = opts.visibleStreamIds ?? null;
+  // A span narrows streams exactly as a share scope does, so the two intersect.
+  const visible = narrow(opts.visibleStreamIds ?? null, span ? new Set(span.streamIds) : null);
   const streams = sortStreams(release.workStreams.filter((ws) => !visible || visible.has(ws.id)));
   // Unassigned = no stream, as selUnassignedItems has it since team sync.
   const unassigned = items.filter((i) => i.workStreamId === null);
@@ -369,7 +393,7 @@ export function buildSnapshot(
   // which is the whole reason the flag exists (see WorkStream.muted). Computed here
   // rather than leaned on `visible` — scopeStreamIds already subtracts muted from
   // every scope, but these rows ignore the scope by design and must hold even when a
-  // caller passes none. releaseToTSV does exactly this, for exactly this reason.
+  // caller passes none. planToTSV does exactly this, for exactly this reason.
   const mutedStreamIds = new Set(release.workStreams.filter((ws) => ws.muted).map((ws) => ws.id));
   const countedItems = mutedStreamIds.size
     ? items.filter((i) => i.workStreamId == null || !mutedStreamIds.has(i.workStreamId))
@@ -408,7 +432,7 @@ export function buildSnapshot(
   // Assessed over every stream in the release, then narrowed to the shared subset:
   // contention measures the whole team's allocation, so a share scope that omits
   // streams must not make the remaining ones look less contended than they are.
-  const { ctx, contention, byId } = assessStreams(release, team, items, { today, unassignedItems: unassigned });
+  const { ctx, contention, byId } = assessStreams(plan, team, items, { today, unassignedItems: unassigned });
   const computed = [
     ...streams.map((ws) => ({ ...byId.get(ws.id)!, series: streamSeries.get(ws.id) ?? [] })),
     ...(unassigned.length > 0 ? [{ ...byId.get(null)!, series: unassignedSeries }] : []),
@@ -502,16 +526,21 @@ export function buildSnapshot(
   const headroom = Math.max(0, ctx.contributingCount - contention.totalRequired);
   const contributingMembers = team ? team.members.filter((m) => !m.nonContributing).map((m) => m.name) : [];
 
-  // ── Whole release (retrospective) ────────────────────────────────────────
-  // Assessed over the ENTIRE release, never the share scope: this reading's whole
-  // claim is that nothing has been left out of it, and a scoped assessment would
-  // understate contention exactly as it would in `capacity` above. The per-stream
-  // rows are still narrowed to what's shared, so `outOfScopeRequired` carries what
-  // that narrowing hides and lets the headline reconcile against its own rows.
-  const retro = assessRelease(release, team, items);
+  // ── Across these sprints (retrospective) ─────────────────────────────────
+  // Assessed over every stream, never the share scope: this reading's whole claim is
+  // that nothing has been left out of it, and a scoped assessment would understate
+  // contention exactly as it would in `capacity` above. It does read only the span's
+  // sprints, and so only the work scheduled in them: total scope against the
+  // capacity of those sprints. The per-stream rows are narrowed to what's shared, so
+  // `outOfScopeRequired` carries what that narrowing hides in the busiest sprint.
+  const shownSprintIds = new Set(release.sprints.map((sp) => sp.id));
+  const retroItems = span ? items.filter((i) => i.sprintId != null && shownSprintIds.has(i.sprintId)) : items;
+  const retro = assessRelease(release, team, retroItems);
   const visibleRetro = retro.streams.filter((s) => !visible || visible.has(s.ws.id));
+  const peakId = retro.peakSprint?.id;
+  const inPeak = new Set(retroItems.filter((i) => peakId != null && i.sprintId === peakId).map((i) => i.workStreamId));
   const outOfScopeRequired = retro.streams
-    .filter((s) => (visible ? !visible.has(s.ws.id) : false) && s.engineersRequired != null && s.totalPts > 0)
+    .filter((s) => (visible ? !visible.has(s.ws.id) : false) && s.engineersRequired != null && inPeak.has(s.ws.id))
     .reduce((a, s) => a + (s.engineersRequired ?? 0), 0);
   const historic = historicContention(release, retro);
   const retroOver = Math.max(0, retro.contention.totalRequired - retro.ledger.contributingCount);
@@ -524,6 +553,16 @@ export function buildSnapshot(
     name: release.name,
     teamName: team ? team.name : null,
     dateRange,
+    ...(span && release.sprints.length
+      ? {
+          span: {
+            kind: span.kind,
+            startISO: release.sprints[0].startISO,
+            endISO: release.sprints[release.sprints.length - 1].endISO,
+            ...(opts.workStartISO ? { workStartISO: opts.workStartISO } : {}),
+          },
+        }
+      : {}),
     connectorLabel: opts.connectorLabel ?? null,
     contributingMembers,
     overall: {
@@ -556,6 +595,7 @@ export function buildSnapshot(
     wholeRelease: {
       contributingCount: retro.ledger.contributingCount,
       totalRequired: retro.contention.totalRequired,
+      ...(retro.peakSprint ? { peakSprint: retro.peakSprint.name } : {}),
       overAllocated: retro.contention.overAllocated,
       over: retroOver,
       headroom: retroHeadroom,
@@ -605,6 +645,13 @@ export function buildSnapshot(
     ...blockedTally(scopedItems, today),
     ...historyBlock(release, items, visible, today),
   };
+}
+
+/** Both narrowings at once: a stream shows when every one that is set includes it. */
+function narrow(a: ReadonlySet<string> | null, b: ReadonlySet<string> | null): ReadonlySet<string> | null {
+  if (!a) return b;
+  if (!b) return a;
+  return new Set([...a].filter((id) => b.has(id)));
 }
 
 /** The v11 `blocked` tally, or nothing when no item is Blocked. Items Blocked but not
@@ -692,16 +739,32 @@ export type SnapshotLinkResult =
  * producing a truncatable link.
  */
 export async function buildSnapshotUrl(
-  release: Plan,
+  plan: Plan,
   team: Roster | undefined,
   items: WorkItem[],
   base: string,
-  opts: BuildSnapshotOptions = {},
+  opts: Omit<BuildSnapshotOptions, 'span' | 'workStartISO'> & {
+    /** The plan screen's window (Settings, "Ended sprints in view") — the fallback. */
+    keepEnded: number;
+  },
 ): Promise<SnapshotLinkResult> {
-  const payload = buildSnapshot(release, team, items, opts);
-  const encoded = await encodeSnapshot(payload);
+  const { keepEnded, ...rest } = opts;
+  const today = rest.now ?? todayISO();
   const trimmed = base.replace(/\/+$/, '');
-  const url = `${trimmed}/summary.html#${SNAPSHOT_PARAM}=${encoded}`;
-  if (url.length > MAX_URL_LENGTH) return { ok: false, reason: 'too-long', length: url.length, encoded };
-  return { ok: true, url, payload };
+  const build = async (span: PlanSpan, workStartISO?: string) => {
+    const payload = buildSnapshot(plan, team, items, { ...rest, span, workStartISO });
+    const encoded = await encodeSnapshot(payload);
+    return { payload, encoded, url: `${trimmed}/summary.html#${SNAPSHOT_PARAM}=${encoded}` };
+  };
+  // The work in flight first. A long-running stream can stretch it past what a link
+  // carries; then the plan screen's window, which says where the work began.
+  const work = workInFlightSpan(plan, items, today);
+  if (work) {
+    const built = await build(work);
+    if (built.url.length <= MAX_URL_LENGTH) return { ok: true, url: built.url, payload: built.payload };
+  }
+  const workStartISO = work ? plan.sprints[work.startIndex]?.startISO : undefined;
+  const built = await build(windowSpan(plan, items, today, keepEnded), workStartISO);
+  if (built.url.length > MAX_URL_LENGTH) return { ok: false, reason: 'too-long', length: built.url.length, encoded: built.encoded };
+  return { ok: true, url: built.url, payload: built.payload };
 }

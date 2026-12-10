@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { SnapshotPayload, SnapshotSprint, SnapshotStream } from '../lib/releaseSnapshot';
+import type { SnapshotPayload, SnapshotSprint, SnapshotStream } from '../lib/planSnapshot';
 import type { Status, StatusSeg } from '../types';
 import { SegBar } from '../components/Badges';
 import { SegmentedToggle } from '../components/SegmentedToggle';
@@ -12,7 +12,7 @@ import { SummaryKey } from './SummaryKey';
 import { unpointedWarns } from '../lib/derive';
 import { statusVars, warningVars } from '../components/statusVars';
 import { Icon } from '../components/Icon';
-import { fmtLong } from '../lib/dates';
+import { fmtLong, fmtShort } from '../lib/dates';
 import styles from './summary.module.css';
 
 /** Human date from the snapshot's ISO timestamp (date part only). */
@@ -115,7 +115,7 @@ function ReleaseCapacity({
   const over = cap.overAllocated;
   return (
     <>
-      <h2 id="sec-capacity" data-nav="Capacity" className={styles.sectionTitle}>Release capacity as of {generatedOn(asOfISO)}</h2>
+      <h2 id="sec-capacity" data-nav="Capacity" className={styles.sectionTitle}>Capacity as of {generatedOn(asOfISO)}</h2>
       <div className={`card ${styles.capCard} ${over ? styles.capRisk : styles.capOk}`}>
         <div className={styles.capHead}>
           <span className={over ? styles.capBadgeRisk : styles.capBadgeOk}>
@@ -207,6 +207,10 @@ function WholeRelease({
 }) {
   const team = teamName ?? 'the team';
   const over = wr.overAllocated;
+  // v12 reads the busiest sprint; older summaries summed every stream that carried
+  // work, and their copy has to keep saying so.
+  const peak = wr.peakSprint ?? null;
+  const across = peak ? <>At its busiest ({peak}), the streams holding work reserved</> : <>Across the whole release, the streams that carried work reserved</>;
   const sprintNames = sprints.map((sp) => sp.name);
   // "From the plan" covers two different things: a past sprint nobody observed (a gap)
   // and one still to come (no record yet). The copy keeps them apart, as the app does.
@@ -216,11 +220,11 @@ function WholeRelease({
   const missedCount = wr.perSprint.length - recordedCount - upcomingCount;
   return (
     <>
-      <h2 id="sec-whole" data-nav="Whole release" className={styles.sectionTitle}>Whole release</h2>
+      <h2 id="sec-whole" data-nav="Across these sprints" className={styles.sectionTitle}>Across these sprints</h2>
       <div className={`card ${styles.capCard} ${over || wr.overCommitted ? styles.capRisk : styles.capOk}`}>
         <div className={styles.capHead}>
           <span className={over ? styles.capBadgeRisk : styles.capBadgeOk}>
-            {over ? 'Over capacity all cycle' : 'Within capacity all cycle'}
+            {peak ? (over ? 'Over capacity at its busiest' : 'Within capacity throughout') : over ? 'Over capacity all cycle' : 'Within capacity all cycle'}
           </span>
           <span className={styles.capNumsLg}>
             {wr.totalRequired} reserved / {wr.contributingCount} available
@@ -229,10 +233,10 @@ function WholeRelease({
 
         <div className={styles.capLede}>
           {wr.contributingCount === 0 ? (
-            <>This release has no team set, so there is no headcount to measure its streams against.</>
+            <>No team is set, so there is no headcount to measure its streams against.</>
           ) : over ? (
             <>
-              Across the whole release, the streams that carried work reserved <strong>{wr.totalRequired} engineers</strong>,
+              {across} <strong>{wr.totalRequired} engineers</strong>,
               but {team} has only <strong>{wr.contributingCount} contributing</strong>
               {wr.over > 0 ? <> — over by <strong>{wr.over}</strong>.</> : '.'} Completed streams are counted here, so this
               figure cannot improve just because work landed.
@@ -242,7 +246,7 @@ function WholeRelease({
             </>
           ) : (
             <>
-              Across the whole release, the streams that carried work reserved{' '}
+              {across}{' '}
               <strong>{wr.totalRequired} engineer{wr.totalRequired === 1 ? '' : 's'}</strong>, and {team} has{' '}
               <strong>{wr.contributingCount} contributing</strong>
               {wr.headroom > 0 ? <> — <strong>{wr.headroom}</strong> to spare.</> : ' — fully allocated throughout.'}
@@ -267,7 +271,7 @@ function WholeRelease({
             </span>
           </div>
           <div className={styles.capRow}>
-            <span className={styles.capStreamName}>Release capacity</span>
+            <span className={styles.capStreamName}>Capacity</span>
             <span className={styles.capNum}>{wr.totalCap} pts</span>
             <span className={styles.capNum}>
               <span className={styles.dim}>
@@ -292,7 +296,7 @@ function WholeRelease({
           <>
             <div className={styles.capLede}>
               {wr.judgedSprints === 0
-                ? 'No sprint in this release has a work stream holding work.'
+                ? 'No sprint here has a work stream holding work.'
                 : wr.overbookedSprints === 0
                   ? `Within capacity in all ${wr.judgedSprints} sprint${wr.judgedSprints === 1 ? '' : 's'} that carried work.`
                   : `Overbooked in ${wr.overbookedSprints} of ${wr.judgedSprints} sprint${wr.judgedSprints === 1 ? '' : 's'} that carried work.`}
@@ -355,7 +359,7 @@ function WholeRelease({
 
         <span className={styles.caption}>
           A final-plan reading: reservations, the roster and each item’s sprint are taken at the values they held when this
-          summary was generated, so a change made mid-release reads as though it had always been so. Elapsed sprints do
+          summary was generated, so a change made partway through reads as though it had always been so. Elapsed sprints do
           contribute the velocity they actually committed.
         </span>
       </div>
@@ -641,6 +645,15 @@ function VelocityRecommendation({ v, teamName }: { v: SnapshotPayload['velocity'
   );
 }
 
+/** What the summary covers, in words: the work in flight, or — when that didn't fit
+ *  one link — the plan screen's window, with where the work actually began. */
+function spanNote(span: NonNullable<SnapshotPayload['span']>): string {
+  const range = `${fmtShort(span.startISO)} – ${fmtShort(span.endISO)}`;
+  if (span.kind === 'work') return `Covers the work in flight: ${range}, from the first sprint of any open work stream to the last deadline among them.`;
+  const began = span.workStartISO ? ` The work in flight began ${fmtShort(span.workStartISO)}, too long a span for one link.` : '';
+  return `Covers the most recent sprints: ${range}.${began}`;
+}
+
 export function SummaryView({ snapshot, onBack }: { snapshot: SnapshotPayload; onBack: () => void }) {
   const o = snapshot.overall;
   const chartStreams = snapshot.streams.filter((s) => s.burn);
@@ -654,8 +667,14 @@ export function SummaryView({ snapshot, onBack }: { snapshot: SnapshotPayload; o
       <div className={styles.header}>
         <h1 className="t-title">{snapshot.name}</h1>
         <div className={styles.headerMeta}>
-          {snapshot.teamName && <span>{snapshot.teamName}</span>}
-          {snapshot.teamName && <span className={styles.dot}>·</span>}
+          {/* A team's summary is named for the team; only a release-era one (v11 and
+              earlier) has a separate team name worth showing. */}
+          {snapshot.teamName && snapshot.teamName !== snapshot.name && (
+            <>
+              <span>{snapshot.teamName}</span>
+              <span className={styles.dot}>·</span>
+            </>
+          )}
           <span>{snapshot.dateRange}</span>
           {snapshot.connectorLabel && (
             <>
@@ -665,6 +684,8 @@ export function SummaryView({ snapshot, onBack }: { snapshot: SnapshotPayload; o
           )}
         </div>
       </div>
+
+      {snapshot.span && <p className={styles.spanNote}>{spanNote(snapshot.span)}</p>}
 
       <span className={styles.frozen} title="A point-in-time snapshot. It does not update on its own.">
         {Icon.snowflake} Point-in-time summary · generated {generatedOn(snapshot.generatedAtISO)} · local only view - no backend data calls
@@ -678,7 +699,7 @@ export function SummaryView({ snapshot, onBack }: { snapshot: SnapshotPayload; o
       )}
 
       <div className={styles.stats}>
-        <Stat value={`${o.completionPct}%`} label="Release complete" />
+        <Stat value={`${o.completionPct}%`} label="Complete" />
         <Stat value={`${o.donePts} / ${o.totalPts}`} label="Points done / total" />
         <Stat value={velocityLabel(snapshot.velocity)} label="Velocity attainment" tone={velocityTone(snapshot.velocity)} />
         <Stat

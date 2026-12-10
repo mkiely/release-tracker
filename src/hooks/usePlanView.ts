@@ -8,7 +8,7 @@ import { useAxisMode } from '../store/axisMode';
 import { ExportScopePrefs, type ExportScope } from '../store/exportScope';
 import { scopeLabel, scopeStreamIds } from '../lib/exportScope';
 import { selUnassignedItems, selPlan, selTeam, useStore } from '../store/store';
-import { releaseToTSV } from '../lib/exportRelease';
+import { planToTSV } from '../lib/exportPlan';
 import { copyText } from '../lib/copyLink';
 import { applyFacets, buildFacetGroups, buildStreamFacet, catalogStreamFacets, isAnyFacetActive } from '../lib/facets';
 import type { FacetGroup } from '../lib/facets';
@@ -389,7 +389,7 @@ export function usePlanView(): ReleaseViewProps | null {
   // check the result: the clipboard can be refused for reasons that have nothing to
   // do with how the payload was built.
   const onExport = async () => {
-    const copied = await copyText(releaseToTSV(st, id, exportStreamIds));
+    const copied = await copyText(planToTSV(st, id, exportStreamIds));
     notify(
       copied
         ? `Release copied as TSV — ${scopeLabel(exportScope, exportStreamCount)}`

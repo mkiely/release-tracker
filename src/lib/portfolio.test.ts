@@ -1,20 +1,20 @@
 import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
-import { portfolio, releaseDigest } from './portfolio';
+import { portfolio, planDigest } from './portfolio';
 import { seed } from './seed';
 import { todayISO } from './dates';
 import { stampSprints } from '../store/migrate';
 import { aPlan, aSprint, aState, aStream, aTeam, aTeamOf, anItem } from '../test/factories';
 
-describe('releaseDigest — agrees with the release screens', () => {
+describe('planDigest — agrees with the plan screens', () => {
   const today = todayISO();
   const s = stampSprints(seed(), today);
   const digestOf = (id: string) => {
     const r = selPlans(s).find((x) => x.id === id)!;
-    return releaseDigest(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === id), today);
+    return planDigest(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === id), today);
   };
 
-  it('Nexus: the figures the History, Whole release and Capacity tabs show', () => {
+  it('Nexus: the figures the History, Whole plan and Capacity tabs show', () => {
     const d = digestOf('team_integrations');
     expect(d.grownPts).toBe(8);
     expect(d.everDeclared).toBe(true);
@@ -34,16 +34,16 @@ describe('releaseDigest — agrees with the release screens', () => {
     expect(d.commitment.meanPct).toBe(Math.round((208 / 218) * 100));
   });
 
-  it('a release nothing observed says so with nulls, not zeros', () => {
+  it('a plan nothing observed says so with nulls, not zeros', () => {
     const r = aPlan();
-    const d = releaseDigest(r, aTeamOf(3, 30), [anItem()], '2026-06-01');
+    const d = planDigest(r, aTeamOf(3, 30), [anItem()], '2026-06-01');
     expect(d.commitment).toEqual({ lastPct: null, lastSprint: null, meanPct: null, observed: 0 });
     expect(d.everDeclared).toBe(false);
   });
 
   it('leaves muted streams out of the streams and the headline', () => {
     const r = aPlan({ workStreams: [aStream({ id: 'ws1' }), aStream({ id: 'ws2', name: 'Old', muted: true })] });
-    const d = releaseDigest(r, aTeamOf(3, 30), [anItem({ workStreamId: 'ws1', points: 3 }), anItem({ workStreamId: 'ws2', points: 50 })], '2026-04-20');
+    const d = planDigest(r, aTeamOf(3, 30), [anItem({ workStreamId: 'ws1', points: 3 }), anItem({ workStreamId: 'ws2', points: 50 })], '2026-04-20');
     expect(d.streams.map((x) => x.name)).toEqual(['API']);
     expect(d.totalPts).toBe(3);
   });
@@ -65,23 +65,26 @@ describe('portfolio', () => {
 
   it("lists each team with a plan once, in the store's order, leaving bare rosters out", () => {
     const p = portfolio(state(), '2026-05-01');
-    expect(p.map((g) => g.teamName)).toEqual(['Alpha', 'Beta']);
-    expect(p.map((g) => g.releases.map((d) => d.name))).toEqual([['Alpha'], ['Beta']]);
+    expect(p.map((d) => [d.teamId, d.name])).toEqual([['tA', 'Alpha'], ['tB', 'Beta']]);
   });
 
   it('narrows to one team', () => {
-    expect(portfolio(state(), '2026-05-01', 'tB').map((g) => g.teamName)).toEqual(['Beta']);
+    expect(portfolio(state(), '2026-05-01', 'tB').map((d) => d.name)).toEqual(['Beta']);
+  });
+
+  it('lists a team with nothing scheduled ahead after the live ones', () => {
+    expect(portfolio(state(), '2026-06-20').map((d) => [d.name, d.finished])).toEqual([['Beta', false], ['Alpha', true]]);
   });
 });
 
-describe('releaseDigest — missed target', () => {
+describe('planDigest — missed target', () => {
   it('flags a plan with an open stream past its target build, but not a muted one', () => {
     const missed = { dateISO: '2026-05-10', build: '264.3', missed: '264.2' };
     const plan = (muted: boolean) =>
       aPlan({ workStreams: [aStream({ id: 'ws1', targetBuild: '264.2', muted })], buildDeadlines: { ws1: missed } });
     const items = [anItem({ workStreamId: 'ws1', sprintId: 'sp1', points: 3 })];
-    expect(releaseDigest(plan(false), aTeamOf(3, 30), items, '2026-04-20').attention).toContain('missed-target');
-    expect(releaseDigest(plan(true), aTeamOf(3, 30), items, '2026-04-20').attention).not.toContain('missed-target');
+    expect(planDigest(plan(false), aTeamOf(3, 30), items, '2026-04-20').attention).toContain('missed-target');
+    expect(planDigest(plan(true), aTeamOf(3, 30), items, '2026-04-20').attention).not.toContain('missed-target');
   });
 });
 
@@ -96,7 +99,7 @@ describe('portfolio — build deadlines', () => {
         { externalId: null, label: '264.3', freezeISO: '2026-05-08', retired: false },
       ],
     });
-    const [group] = portfolio(state, '2026-04-20');
-    expect(group.releases[0].attention).toContain('missed-target');
+    const [digest] = portfolio(state, '2026-04-20');
+    expect(digest.attention).toContain('missed-target');
   });
 });

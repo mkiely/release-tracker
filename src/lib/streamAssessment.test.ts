@@ -419,3 +419,22 @@ describe('missedTarget', () => {
     expect(at({ ws1: { dateISO: '2026-05-10', build: '264.3', missed: '264.2' } }, 'Complete').missedTarget).toBeNull();
   });
 });
+
+describe('assessRelease headline', () => {
+  it("reads the busiest sprint, so streams that never overlap aren't charged against each other", () => {
+    const r = aPlan({
+      workStreams: [aStream({ id: 'a', engineersRequired: 3 }), aStream({ id: 'b', engineersRequired: 3 })],
+    });
+    const items = [
+      anItem({ id: '1', workStreamId: 'a', sprintId: 'sp1', points: 5, status: 'Complete' }),
+      anItem({ id: '2', workStreamId: 'b', sprintId: 'sp2', points: 5 }),
+    ];
+    const retro = assessRelease(r, aTeamOf(4, 40), items);
+    expect(retro.contention).toMatchObject({ totalRequired: 3, overAllocated: false });
+    expect(retro.peakSprint?.id).toBe('sp1');
+
+    // Once they share a sprint, they contend.
+    const both = assessRelease(r, aTeamOf(4, 40), [...items, anItem({ id: '3', workStreamId: 'b', sprintId: 'sp1', points: 2 })]);
+    expect(both.contention).toMatchObject({ totalRequired: 6, overAllocated: true });
+  });
+});

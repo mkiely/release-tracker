@@ -1,22 +1,24 @@
-// A portfolio summary link: every release's digest (lib/portfolio.ts), frozen into
-// a URL hash for the standalone viewer — one link for the whole set of teams
-// instead of one per release.
+// A portfolio summary link: every team's plan digest (lib/portfolio.ts), frozen
+// into a URL hash for the standalone viewer — one link for the whole set of teams
+// instead of one summary per team.
 //
-// Same contract as the release snapshot (lib/releaseSnapshot.ts): outputs only, no
-// work items, carried in the hash (`#p=`) so it never reaches a server. It carries
-// digests rather than full release snapshots because those don't fit: three demo
-// releases' snapshots already come to ~10.5k characters against the 8000 cap. The
-// payload is the very PortfolioTeam[] the app's screen renders, which is what lets
-// the viewer draw it with the same table.
+// Same contract as the plan summary (lib/planSnapshot.ts): outputs only, no work
+// items, carried in the hash (`#p=`) so it never reaches a server. It carries
+// digests rather than full summaries because those don't fit: three demo teams'
+// summaries already come to ~10.5k characters against the 8000 cap. The payload is
+// the very PlanDigest[] the app's screen renders, which is what lets the viewer
+// draw it with the same table.
 
 import { MAX_URL_LENGTH, decodeJson, encodeJson } from './urlCodec';
-import type { PortfolioTeam } from './portfolio';
+import type { PlanDigest } from './portfolio';
 
 /** Hash-fragment key for an encoded portfolio (`…/summary.html#p=…`). */
 export const PORTFOLIO_PARAM = 'p';
 
-/** Payload shape version, so a later change is detectable. */
-export const PORTFOLIO_VERSION = 1;
+/** Payload shape version, so a later change is detectable. v2: one digest per team
+ *  (`plans`) in place of v1's release digests grouped by team (`teams`). v1 links
+ *  no longer open, in line with the codec's no-legacy policy (lib/urlCodec). */
+export const PORTFOLIO_VERSION = 2;
 
 export interface PortfolioPayload {
   v: number;
@@ -26,16 +28,16 @@ export interface PortfolioPayload {
   generatedAtISO: string;
   /** "All teams", or the one team's name. */
   title: string;
-  teams: PortfolioTeam[];
+  plans: PlanDigest[];
 }
 
-export function buildPortfolio(teams: PortfolioTeam[], opts: { teamId?: string | null; title: string; nowISO?: string }): PortfolioPayload {
+export function buildPortfolio(plans: PlanDigest[], opts: { teamId?: string | null; title: string; nowISO?: string }): PortfolioPayload {
   return {
     v: PORTFOLIO_VERSION,
     portfolioId: `portfolio:${opts.teamId ?? 'all'}`,
     generatedAtISO: opts.nowISO ?? new Date().toISOString(),
     title: opts.title,
-    teams,
+    plans,
   };
 }
 
@@ -51,7 +53,8 @@ export async function decodePortfolio(encoded: string): Promise<PortfolioPayload
     typeof p.portfolioId !== 'string' || !p.portfolioId.startsWith('portfolio:') ||
     typeof p.generatedAtISO !== 'string' ||
     typeof p.title !== 'string' ||
-    !Array.isArray(p.teams)
+    p.v !== PORTFOLIO_VERSION ||
+    !Array.isArray(p.plans)
   ) {
     return null;
   }

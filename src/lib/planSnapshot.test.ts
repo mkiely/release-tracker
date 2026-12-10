@@ -9,7 +9,7 @@ import {
   buildSnapshotUrl,
   decodeSnapshot,
   encodeSnapshot,
-} from './releaseSnapshot';
+} from './planSnapshot';
 import { MAX_URL_LENGTH } from './urlCodec';
 import { buildSprintReading } from './sprintReadings';
 import { seed } from './seed';
@@ -218,7 +218,7 @@ describe('buildSnapshot', () => {
     // it reports the sprint the team ran, not the share. Muted points are different:
     // they are not this team's work at all, so a "planned" figure carrying them
     // describes a sprint nobody worked. This is the same rule (and the same
-    // fixture shape) as exportRelease's 'leaves a muted stream out of both its own
+    // fixture shape) as exportPlan's 'leaves a muted stream out of both its own
     // section and the release-wide Planned row' — the two exports must agree.
     const r = release();
     r.workStreams[1] = aStream({ id: 'ws_auth', name: 'Auth', externalId: 'EPIC-2', muted: true });
@@ -393,7 +393,7 @@ describe('encode/decode round-trip', () => {
 describe('buildSnapshotUrl', () => {
   it('builds a hash-carried summary URL against the given base', async () => {
     const res = await buildSnapshotUrl(release(), team(), [item()], 'https://user.github.io/release-tracker/', {
-      now: NOW,
+      now: NOW, keepEnded: 2,
     });
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -406,7 +406,7 @@ describe('buildSnapshotUrl', () => {
 
   it('reports too-long instead of producing a truncatable link', async () => {
     const many = Array.from({ length: 4000 }, (_, i) => item({ id: `x${i}`, key: `K-${i}` }));
-    const res = await buildSnapshotUrl(release(), team(), many, 'https://x.example', { now: NOW });
+    const res = await buildSnapshotUrl(release(), team(), many, 'https://x.example', { now: NOW, keepEnded: 2 });
     // Aggregates stay small, so confirm the guard fires when it should by asserting
     // the length branch explicitly against a tiny cap via a hand-built long base.
     if (!res.ok) {
@@ -424,7 +424,7 @@ describe('buildSnapshotUrl', () => {
   it('returns the encoded value on too-long (for the manual paste loader)', async () => {
     // Force the length branch deterministically with an oversized base.
     const longBase = `https://x.example/${'p'.repeat(MAX_URL_LENGTH)}`;
-    const res = await buildSnapshotUrl(release(), team(), [item()], longBase, { now: NOW });
+    const res = await buildSnapshotUrl(release(), team(), [item()], longBase, { now: NOW, keepEnded: 2 });
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.reason).toBe('too-long');
@@ -650,7 +650,7 @@ describe('history (v10)', () => {
     // a real release anywhere near the cap. Half of it leaves room for bigger releases.
     const s = stampSprints(seed());
     for (const r of selPlans(s)) {
-      const res = await buildSnapshotUrl(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === r.id), 'https://x.example');
+      const res = await buildSnapshotUrl(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === r.id), 'https://x.example', { keepEnded: 2 });
       expect(res.ok && res.url.length < MAX_URL_LENGTH / 2, `${r.name}: ${res.ok ? res.url.length : 'too long'}`).toBe(true);
     }
   });
@@ -673,5 +673,80 @@ describe('blocked tally (v11)', () => {
     const items = [item({ workStreamId: 'ws_auth', status: 'Blocked', blockedSinceISO: '2026-04-06' })];
     expect(buildSnapshot(release(), team(), items, { now: NOW_, visibleStreamIds: new Set(['ws_pay']) }).blocked).toBeUndefined();
     expect(buildSnapshot(release(), team(), [item()], { now: NOW_ }).blocked).toBeUndefined();
+  });
+});
+
+describe('the span a summary covers', () => {
+  // A long calendar: `n` two-week sprints from 2026-01-05.
+  const calendar = (n: number) =>
+    Array.from({ length: n }, (_, k) => {
+      const start = new Date(Date.UTC(2026, 0, 5 + 14 * k));
+      const end = new Date(Date.UTC(2026, 0, 5 + 14 * k + 13));
+      return aSprint({ id: `s${k}`, name: `Sprint ${k + 1}`, startISO: start.toISOString().slice(0, 10), endISO: end.toISOString().slice(0, 10) });
+    });
+
+  it('covers the work in flight, and leaves out a stream that finished before it', async () => {
+    const sprints = calendar(10);
+    const plan = release({
+      sprints,
+      workStreams: [aStream({ id: 'live', name: 'Live', engineersRequired: 1 }), aStream({ id: 'old', name: 'Old' })],
+    });
+    const items = [
+      item({ id: 'a', workStreamId: 'live', sprintId: 's3', status: 'Complete' }),
+      item({ id: 'b', workStreamId: 'live', sprintId: 's5' }),
+      item({ id: 'c', workStreamId: 'old', sprintId: 's0', status: 'Complete' }),
+    ];
+    const today = sprints[5].startISO;
+    const res = await buildSnapshotUrl(plan, team(), items, 'https://x.example', { now: today, keepEnded: 1 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const p = res.payload;
+    expect(p.span).toEqual({ kind: 'work', startISO: sprints[3].startISO, endISO: sprints[9].endISO });
+    expect(p.sprints.map((s) => s.name)).toEqual(sprints.slice(3).map((s) => s.name));
+    expect(p.streams.map((s) => s.name)).toEqual(['Live']);
+    // The live stream's totals still count all of its work.
+    expect(p.streams[0].totalPts).toBe(10);
+  });
+
+  it("falls back to the plan screen's window when the work in flight is too long for a link", async () => {
+    // Deflate is good at this payload — a hundred sprints of twenty streams still
+    // fits — so it takes sixty streams with names that don't compress, all going
+    // since the first sprint, to pass the cap.
+    const sprints = calendar(100);
+    const noise = (k: number) => Array.from({ length: 6 }, (_, j) => ((k + 1) * 2654435761 * (j + 7)) % 2 ** 31).map((n) => n.toString(36)).join(' ');
+    const streams = Array.from({ length: 60 }, (_, k) => aStream({ id: `w${k}`, name: noise(k), engineersRequired: 1 }));
+    const items = streams.flatMap((ws, k) =>
+      sprints.map((sp, j) => item({ id: `${k}-${j}`, workStreamId: ws.id, sprintId: sp.id, points: (k * 31 + j * 17) % 13, status: j < 98 ? 'Complete' : 'In Progress' })),
+    );
+    const today = sprints[98].startISO;
+    const res = await buildSnapshotUrl(release({ sprints, workStreams: streams }), team(), items, 'https://x.example', { now: today, keepEnded: 2 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.payload.span).toEqual({ kind: 'window', startISO: sprints[96].startISO, endISO: sprints[99].endISO, workStartISO: sprints[0].startISO });
+    expect(res.payload.sprints).toHaveLength(4);
+  });
+
+  it('keeps a long continuing calendar within the cap', async () => {
+    // Two dozen sprints of six streams, all in flight: the span is the whole calendar.
+    const sprints = calendar(24);
+    const streams = Array.from({ length: 6 }, (_, k) => aStream({ id: `w${k}`, name: `Stream ${k}`, engineersRequired: 1 }));
+    const items = streams.flatMap((ws, k) =>
+      sprints.map((sp, j) => item({ id: `${k}-${j}`, workStreamId: ws.id, sprintId: sp.id, points: 3, status: j < 20 ? 'Complete' : 'Not Started' })),
+    );
+    const res = await buildSnapshotUrl(release({ sprints, workStreams: streams }), team(), items, 'https://x.example', { now: sprints[20].startISO, keepEnded: 2 });
+    expect(res.ok && res.payload.span?.kind).toBe('work');
+    expect(res.ok && res.payload.sprints.length).toBe(24);
+  });
+
+  it('reads the retrospective over the span only', () => {
+    const sprints = calendar(6);
+    const plan = release({ sprints, workStreams: [aStream({ id: 'live', name: 'Live', engineersRequired: 1 })] });
+    const items = [
+      item({ id: 'early', workStreamId: null, sprintId: 's0', status: 'Complete', points: 40 }),
+      item({ id: 'now', workStreamId: 'live', sprintId: 's4', points: 5 }),
+    ];
+    const p = buildSnapshot(plan, team(), items, { now: sprints[4].startISO, span: { kind: 'work', startIndex: 4, endIndex: 5, streamIds: ['live'] } });
+    expect(p.wholeRelease?.totalPts).toBe(5);
+    expect(p.wholeRelease?.sprintCount).toBe(2);
   });
 });

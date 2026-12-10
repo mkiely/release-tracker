@@ -7,7 +7,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { getActions } from './store/store';
 import type { PushFailure } from './store/actions';
-import type { SharePayload } from './lib/shareRelease';
+import type { SharePayload } from './lib/sharePlan';
 import type { MetricsSection } from './modals/MetricsModal';
 import { Toast } from './components/primitives';
 import { ModalHost } from './modals/ModalHost';

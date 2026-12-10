@@ -80,6 +80,14 @@
 }
 .dot { color: var(--rt-line); }
 
+/* What sprints the summary covers (v12). */
+.spanNote {
+  margin: 0;
+  max-width: 80ch;
+  color: var(--rt-t2);
+  font-size: var(--rt-fs-sm);
+}
+
 .frozen {
   display: inline-flex;
   align-items: center;

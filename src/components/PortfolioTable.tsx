@@ -1,61 +1,50 @@
 import type { CSSProperties } from 'react';
-import type { PortfolioTeam, ReleaseDigest } from '../lib/portfolio';
+import type { PlanDigest } from '../lib/portfolio';
 import { ATTENTION_LABEL } from '../lib/portfolio';
 import { fmtShort } from '../lib/dates';
 import { verdictVars } from './statusVars';
 import styles from './PortfolioTable.module.css';
 
-const COLUMNS = ['Release', 'Complete', 'Streams', 'Overbooked', 'Commitment', 'Velocity', 'Scope growth', 'Carry-over · blocked'];
+const COLUMNS = ['Team', 'Complete', 'Streams', 'Overbooked', 'Commitment', 'Velocity', 'Scope growth', 'Carry-over · blocked'];
 
 /**
- * The portfolio's body: one table per team, a row per release digest. Shared by the
- * app's Portfolio screen and the summary viewer's portfolio page, which renders the
- * very digests the link carries — so the two can't drift apart. `canOpen` says which
- * rows lead anywhere (every release in the app; in the viewer, only those whose own
- * summary is remembered); the rest render as plain rows.
+ * The portfolio's body: one table, a row per team's plan. Shared by the app's
+ * Portfolio screen and the summary viewer's portfolio page, which renders the very
+ * digests the link carries — so the two can't drift apart. `canOpen` says which rows
+ * lead anywhere (every team in the app; in the viewer, only those whose own summary
+ * is remembered); the rest render as plain rows.
  */
 export function PortfolioTable({
-  groups,
-  onOpenRelease,
+  plans,
+  onOpenPlan,
   canOpen = () => true,
 }: {
-  groups: PortfolioTeam[];
-  onOpenRelease?: (releaseId: string) => void;
-  canOpen?: (releaseId: string) => boolean;
+  plans: PlanDigest[];
+  onOpenPlan?: (teamId: string) => void;
+  canOpen?: (teamId: string) => boolean;
 }) {
   return (
-    <>
-      {groups.map((g) => (
-        <section key={g.teamId} className={styles.team}>
-          <h2 className={`t-title ${styles.teamName}`}>{g.teamName ?? 'No team'}</h2>
-          <div className={`card ${styles.table}`} role="table" aria-label={`${g.teamName ?? 'No team'} releases`}>
-            <div className={`${styles.row} ${styles.head}`} role="row">
-              {COLUMNS.map((c) => (
-                <span key={c} role="columnheader">
-                  {c}
-                </span>
-              ))}
-            </div>
-            {g.releases.map((d) => (
-              <ReleaseRow
-                key={d.releaseId}
-                d={d}
-                onOpen={onOpenRelease && canOpen(d.releaseId) ? () => onOpenRelease(d.releaseId) : undefined}
-              />
-            ))}
-          </div>
-        </section>
+    <div className={`card ${styles.table}`} role="table" aria-label="Team plans">
+      <div className={`${styles.row} ${styles.head}`} role="row">
+        {COLUMNS.map((c) => (
+          <span key={c} role="columnheader">
+            {c}
+          </span>
+        ))}
+      </div>
+      {plans.map((d) => (
+        <PlanRow key={d.teamId} d={d} onOpen={onOpenPlan && canOpen(d.teamId) ? () => onOpenPlan(d.teamId) : undefined} />
       ))}
-    </>
+    </div>
   );
 }
 
-function ReleaseRow({ d, onOpen }: { d: ReleaseDigest; onOpen?: () => void }) {
+function PlanRow({ d, onOpen }: { d: PlanDigest; onOpen?: () => void }) {
   const dash = <span className="t3">—</span>;
   return (
     <div role="row" className={`${styles.row} ${onOpen ? styles.linked : ''} ${d.finished ? styles.finished : ''}`}>
       <span role="cell" className={styles.releaseCell}>
-        {/* Stretched over the row by CSS: the whole row opens the release. */}
+        {/* Stretched over the row by CSS: the whole row opens the plan. */}
         {onOpen ? (
           <button type="button" className={styles.rowLink} onClick={onOpen}>
             {d.name}
@@ -64,7 +53,7 @@ function ReleaseRow({ d, onOpen }: { d: ReleaseDigest; onOpen?: () => void }) {
           <span className={styles.rowName}>{d.name}</span>
         )}
         <span className={`t3 ${styles.meta}`}>
-          {d.finished ? 'Finished' : d.activeSprint ?? 'Not started'} · freeze {fmtShort(d.freezeISO)}
+          {d.finished ? 'Nothing scheduled ahead' : d.activeSprint ?? 'Not started'} · freeze {fmtShort(d.freezeISO)}
         </span>
         {d.attention.length > 0 && (
           <span className={styles.flags}>

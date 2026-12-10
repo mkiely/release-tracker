@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { releaseToTSV } from './exportRelease';
+import { planToTSV } from './exportPlan';
 import { scopeStreamIds } from './exportScope';
 import { aState, aRelease, aSprint, aStream, anItem } from '../test/factories';
 import type { AppState, Release, WorkItem } from '../types';
@@ -65,9 +65,9 @@ const BODY = 6;
 const tsvHasStream = (rows: string[][], name: string): boolean =>
   rows.some((row) => row[0].split('\n')[0] === name);
 
-describe('releaseToTSV', () => {
+describe('planToTSV', () => {
   it('has a header row of Work Stream + sprint names', () => {
-    const rows = parseRows(releaseToTSV(state([]), 'rel'));
+    const rows = parseRows(planToTSV(state([]), 'rel'));
     expect(rows[0]).toEqual(['', 'Sprint 1', 'Sprint 2']);
   });
 
@@ -79,7 +79,7 @@ describe('releaseToTSV', () => {
       { id: 'ev2', label: 'Release', dateISO: r.sprints[1].endISO, externalId: null },
     ];
     const st: AppState = aState({ teams: [], releases: [r], items: [] });
-    const rows = parseRows(releaseToTSV(st, 'rel'));
+    const rows = parseRows(planToTSV(st, 'rel'));
     expect(rows[1]).toEqual(['Dates', 'Apr 13 – Apr 26', 'Apr 27 – May 10']);
     expect(rows[2]).toEqual(['Days off', '3', '0']);
     expect(rows[3]).toEqual(['Events', 'Code freeze (Apr 13)', 'Release (May 10)']);
@@ -94,7 +94,7 @@ describe('releaseToTSV', () => {
       releases: [r],
       items: [item({ workStreamId: 'ws1', sprintId: 'sp1', points: 3 }), item({ workStreamId: 'ws1', sprintId: 'sp2', points: 5 })],
     });
-    const rows = parseRows(releaseToTSV(st, 'rel'));
+    const rows = parseRows(planToTSV(st, 'rel'));
     expect(rows[4][0]).toBe('Capacity');
     expect(rows[4][1]).toBe('20');
     expect(rows[4][2]).toBe('20');
@@ -117,7 +117,7 @@ describe('releaseToTSV', () => {
         item({ id: 'i2', workStreamId: 'ws2', sprintId: 'sp1', points: 90 }),
       ]
     });
-    const tsv = releaseToTSV(st, 'rel', scopeStreamIds('all', r.workStreams, undefined));
+    const tsv = planToTSV(st, 'rel', scopeStreamIds('all', r.workStreams, undefined));
     const rows = parseRows(tsv);
     expect(rows[5][0]).toBe('Planned');
     expect(rows[5][1]).toBe('3');
@@ -125,7 +125,7 @@ describe('releaseToTSV', () => {
   });
 
   it('emits a stream header row with stats in col 0 and empty sprint columns', () => {
-    const rows = parseRows(releaseToTSV(state([]), 'rel'));
+    const rows = parseRows(planToTSV(state([]), 'rel'));
     // Col 0 of the stream header starts with the stream name.
     expect(rows[BODY][0]).toMatch(/^Payments\n/);
     // Sprint columns on the header row are empty.
@@ -134,7 +134,7 @@ describe('releaseToTSV', () => {
   });
 
   it('stream header cell contains name, separator, health, freeze, forecast, and runway lines', () => {
-    const tsv = releaseToTSV(
+    const tsv = planToTSV(
       state([item({ workStreamId: 'ws1', sprintId: 'sp1', points: 5, status: 'Complete' })]),
       'rel',
     );
@@ -158,7 +158,7 @@ describe('releaseToTSV', () => {
 
     // Only the per-stream header lines use the "Code freeze: <date>" form (the Events
     // row uses "Code freeze (<date>)"), so filter on the colon.
-    const freezeLines = releaseToTSV(s, 'rel')
+    const freezeLines = planToTSV(s, 'rel')
       .split('\n')
       .filter((l) => l.startsWith('Code freeze:'));
 
@@ -167,7 +167,7 @@ describe('releaseToTSV', () => {
   });
 
   it('places items in sprint columns on rows below the stream header', () => {
-    const tsv = releaseToTSV(
+    const tsv = planToTSV(
       state([
         item({ workStreamId: 'ws1', sprintId: 'sp1', key: 'ORN-100', subject: 'Login' }),
         item({ workStreamId: 'ws1', sprintId: 'sp2', key: 'ORN-101', subject: 'Logout' }),
@@ -181,7 +181,7 @@ describe('releaseToTSV', () => {
   });
 
   it('stacks multiple items per sprint into extra rows below the header', () => {
-    const tsv = releaseToTSV(
+    const tsv = planToTSV(
       state([
         item({ workStreamId: 'ws1', sprintId: 'sp1', key: 'ORN-100', subject: 'A' }),
         item({ workStreamId: 'ws1', sprintId: 'sp1', key: 'ORN-101', subject: 'B' }),
@@ -194,7 +194,7 @@ describe('releaseToTSV', () => {
   });
 
   it('sorts items within a sprint column numerically by key', () => {
-    const tsv = releaseToTSV(
+    const tsv = planToTSV(
       state([
         item({ key: 'ORN-100', subject: 'A' }),
         item({ key: 'ORN-9', subject: 'B' }),
@@ -207,7 +207,7 @@ describe('releaseToTSV', () => {
   });
 
   it('emits a stream header row with no item rows when the stream is empty', () => {
-    const rows = parseRows(releaseToTSV(state([]), 'rel'));
+    const rows = parseRows(planToTSV(state([]), 'rel'));
     // header + 5 metadata rows + 1 stream header per stream (no item rows)
     expect(rows).toHaveLength(BODY + 2);
     expect(rows[BODY][0]).toMatch(/^Payments\n/);
@@ -223,7 +223,7 @@ describe('releaseToTSV', () => {
         item({ workStreamId: 'ws2', key: 'ORN-200', subject: 'Carried in' }),
       ]
     });
-    const rows = parseRows(releaseToTSV(st, 'rel', new Set(['ws1'])));
+    const rows = parseRows(planToTSV(st, 'rel', new Set(['ws1'])));
     // Only the visible stream's section is present.
     expect(rows).toHaveLength(BODY + 2);
     expect(rows[BODY][0]).toMatch(/^Payments\n/);
@@ -237,13 +237,13 @@ describe('releaseToTSV', () => {
       releases: [release()],
       items: [item({ workStreamId: null, key: 'ORN-300', subject: 'Loose' })],
     });
-    const rows = parseRows(releaseToTSV(st, 'rel', new Set(['ws1'])));
+    const rows = parseRows(planToTSV(st, 'rel', new Set(['ws1'])));
     expect(tsvHasStream(rows, 'No stream')).toBe(true);
   });
 
   it('without visibleStreamIds, every stream is exported (default behaviour unchanged)', () => {
     const st: AppState = aState({ teams: [], releases: [release()], items: [] });
-    const rows = parseRows(releaseToTSV(st, 'rel'));
+    const rows = parseRows(planToTSV(st, 'rel'));
     expect(tsvHasStream(rows, 'Auth')).toBe(true);
     expect(tsvHasStream(rows, 'Payments')).toBe(true);
   });
@@ -270,8 +270,8 @@ describe('releaseToTSV', () => {
         item({ workStreamId: 'ws2', key: 'ORN-200', subject: 'B', points: 100 }),
       ]
     });
-    const all = releaseToTSV(st, 'rel');
-    const filtered = releaseToTSV(st, 'rel', new Set(['ws1']));
+    const all = planToTSV(st, 'rel');
+    const filtered = planToTSV(st, 'rel', new Set(['ws1']));
     expect(tsvHasStream(parseRows(filtered), 'Auth')).toBe(false);
     // Auth is gone from the sections, but its engineer demand still counts against
     // Payments — so Payments' header cell reads identically either way.
@@ -281,7 +281,7 @@ describe('releaseToTSV', () => {
   });
 
   it('strips tabs/newlines from item labels so the grid stays intact', () => {
-    const tsv = releaseToTSV(
+    const tsv = planToTSV(
       state([item({ key: 'ORN-100', subject: 'Multi\tline\nsubject' })]),
       'rel',
     );
@@ -289,6 +289,6 @@ describe('releaseToTSV', () => {
   });
 
   it('returns empty string for an unknown release', () => {
-    expect(releaseToTSV(state([]), 'nope')).toBe('');
+    expect(planToTSV(state([]), 'nope')).toBe('');
   });
 });

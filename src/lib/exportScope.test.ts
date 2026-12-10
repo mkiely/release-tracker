@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { scopeLabel, scopeOptionLabel, scopeStreamCount, scopeStreamIds } from './exportScope';
-import { releaseToTSV } from './exportRelease';
-import { buildSnapshot } from './releaseSnapshot';
+import { planToTSV } from './exportPlan';
+import { buildSnapshot } from './planSnapshot';
 import { aState, aPlan, aSprint, aStream, anItem } from '../test/factories';
 import type { Plan, WorkItem, WorkStream } from '../types';
 
@@ -103,12 +103,12 @@ describe('the TSV export and the summary snapshot agree', () => {
     const r = withMuted();
     const scoped = scopeStreamIds('all', r.workStreams, undefined);
 
-    const tsv = releaseToTSV(
+    const tsv = planToTSV(
       aState({ teams: [r], items }),
       'rel',
       scoped,
     );
-    // Row 5 is "Planned", col 1 is Sprint 1 — see exportRelease.test.ts.
+    // Row 5 is "Planned", col 1 is Sprint 1 — see exportPlan.test.ts.
     const tsvPlanned = Number(tsv.split('\n')[5].split('\t')[1]);
     const snapPlanned = buildSnapshot(r, undefined, items, { now: '2026-04-20', visibleStreamIds: scoped }).sprints[0]
       .planned;

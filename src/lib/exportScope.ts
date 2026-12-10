@@ -8,11 +8,11 @@ import type { ExportScope } from '../store/exportScope';
  * The stream ids a scope selects, or `undefined` for "every stream".
  *
  * `undefined` is the no-filtering signal both consumers already understand —
- * `releaseToTSV(state, releaseId, visibleStreamIds?)` and `buildSnapshot`'s
- * `opts.visibleStreamIds` each treat null/undefined as the whole release.
+ * `planToTSV(state, teamId, visibleStreamIds?)` and `buildSnapshot`'s
+ * `opts.visibleStreamIds` each treat null/undefined as the whole plan.
  *
  * `filters` falls back to every stream when nothing is selected, so a stale
- * preference can never silently export an empty release.
+ * preference can never silently export an empty plan.
  *
  * Muted streams are subtracted from whatever the scope selects, including
  * 'all' — muting is not a fourth scope but a property of the stream, so it

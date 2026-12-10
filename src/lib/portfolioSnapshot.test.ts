@@ -1,9 +1,9 @@
 import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { buildPortfolio, buildPortfolioUrl, decodePortfolio, encodePortfolio } from './portfolioSnapshot';
-import { buildSnapshot, decodeSnapshot, encodeSnapshot } from './releaseSnapshot';
+import { buildSnapshot, decodeSnapshot, encodeSnapshot } from './planSnapshot';
 import { portfolio } from './portfolio';
-import { MAX_URL_LENGTH } from './urlCodec';
+import { MAX_URL_LENGTH, encodeJson } from './urlCodec';
 import { seed } from './seed';
 import { stampSprints } from '../store/migrate';
 
@@ -31,7 +31,7 @@ describe('portfolio link', () => {
     }
   });
 
-  it('is never mistaken for a release summary, or the reverse', async () => {
+  it('is never mistaken for a team summary, or the reverse', async () => {
     const s = state();
     const p = await encodePortfolio(buildPortfolio(portfolio(s), { title: 'All teams' }));
     const r = selPlans(s)[0];
@@ -43,5 +43,10 @@ describe('portfolio link', () => {
   it('keeps the demo portfolio well inside the URL budget', async () => {
     const res = await buildPortfolioUrl(buildPortfolio(portfolio(state()), { title: 'All teams' }), 'https://x.example');
     expect(res.ok && res.url.length < MAX_URL_LENGTH / 2).toBe(true);
+  });
+
+  it('no longer opens a v1 link (release digests grouped by team)', async () => {
+    const v1 = await encodeJson({ v: 1, portfolioId: 'portfolio:all', generatedAtISO: '2026-11-01T00:00:00.000Z', title: 'All teams', teams: [] });
+    expect(await decodePortfolio(v1)).toBeNull();
   });
 });

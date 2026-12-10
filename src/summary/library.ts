@@ -7,7 +7,7 @@
 // This store is deliberately separate from the main app's release store — the viewer
 // knows nothing about connectors, teams, or work items, only frozen snapshots.
 
-import type { SnapshotPayload } from '../lib/releaseSnapshot';
+import type { SnapshotPayload } from '../lib/planSnapshot';
 import type { PortfolioPayload } from '../lib/portfolioSnapshot';
 import { readLocal, writeLocal } from '../store/local';
 
@@ -73,6 +73,9 @@ export const rememberSummary = summaries.remember;
 /** Forget one remembered summary. No-op if it isn't stored. */
 export const forgetSummary = summaries.forget;
 
-export const listPortfolios = portfolios.list;
+/** Remembered portfolios, newest first. A v1 portfolio (release digests grouped by
+ *  team) has no `plans` and can't be drawn by today's table, so it is left out —
+ *  its link no longer opens either, and a fresh share of the same scope replaces it. */
+export const listPortfolios = (): PortfolioPayload[] => portfolios.list().filter((p) => Array.isArray(p.plans));
 export const rememberPortfolio = portfolios.remember;
 export const forgetPortfolio = portfolios.forget;

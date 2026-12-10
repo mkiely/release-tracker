@@ -29,7 +29,7 @@ import { buildCreateRequest, buildPushChanges } from '../sync/push';
 import { allWriteableLocalFields, canonicalBaseline, writeableLocalFieldsForItem } from '../lib/connectorFields';
 import { SyncValidationError, supportsTeamSync, syncClient } from '../sync/client';
 import type { SyncResult } from '../sync/schema';
-import type { SharePayload } from '../lib/shareRelease';
+import type { SharePayload } from '../lib/sharePlan';
 import { planOf } from '../lib/plan';
 import { adoptSeedChoice } from './storage';
 import type { SeedChoice } from './seedChoice';
@@ -133,7 +133,7 @@ export interface Actions {
   /** Recreate a connected team from a decoded share payload: connector config +
    *  local metadata (events, sprints incl. days off). No work items/streams — those
    *  arrive on the recipient's first sync, as does the roster. */
-  importSharedRelease: (payload: SharePayload) => Plan;
+  importSharedTeam: (payload: SharePayload) => Plan;
   /** Clear a team's plan — calendar, streams, events, connector and items — and keep
    *  its roster. What deleting a release from the home list now means. */
   deleteRelease: (id: string) => void;
@@ -269,7 +269,7 @@ export function createActions(ctx: ActionContext): Actions {
       return planOf(t);
     },
 
-    importSharedRelease: (payload) => {
+    importSharedTeam: (payload) => {
       const t: Team = {
         ...emptyPlan,
         id: uid('team'),
@@ -277,7 +277,9 @@ export function createActions(ctx: ActionContext): Actions {
         velocity: 0,
         // The roster arrives with the first sync.
         members: [],
-        externalId: null,
+        // Known from the share (v4), so a second copy of the same link finds this
+        // team before its first sync has set it (findSharedTeam).
+        externalId: payload.externalId ?? null,
         // Seed work streams from the share so that engineersRequired (app-owned
         // local metadata) survives the first sync: applySync matches by externalId
         // and preserves app-owned fields on existing streams rather than resetting
