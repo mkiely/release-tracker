@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planToTSV } from './exportPlan';
 import { scopeStreamIds } from './exportScope';
-import { aState, aRelease, aSprint, aStream, anItem } from '../test/factories';
+import { aState, aRelease, aSprint, aStream, anEvent, anItem } from '../test/factories';
 import type { AppState, Release, WorkItem } from '../types';
 import { fmtShort } from './dates';
 
@@ -76,14 +76,15 @@ describe('planToTSV', () => {
     const r = release();
     r.sprints[0].daysOff = 3;
     r.events = [
-      { id: 'ev1', label: 'Code freeze', dateISO: r.sprints[0].startISO, externalId: null },
-      { id: 'ev2', label: 'Release', dateISO: r.sprints[1].endISO, externalId: null },
+      anEvent({ id: 'ev1', label: 'Code freeze', startISO: r.sprints[0].startISO, endISO: r.sprints[0].startISO }),
+      anEvent({ id: 'ev2', label: 'Release', startISO: r.sprints[1].endISO, endISO: r.sprints[1].endISO }),
+      anEvent({ id: 'ev3', label: 'Offsite', startISO: '2026-04-15', endISO: '2026-04-17' }),
     ];
     const st: AppState = aState({ teams: [], releases: [r], items: [] });
     const rows = parseRows(planToTSV(st, 'rel'));
     expect(rows[1]).toEqual(['Dates', 'Apr 13 – Apr 26', 'Apr 27 – May 10']);
     expect(rows[2]).toEqual(['Days off', '3', '0']);
-    expect(rows[3]).toEqual(['Events', 'Code freeze (Apr 13)', 'Release (May 10)']);
+    expect(rows[3]).toEqual(['Events', 'Code freeze (Apr 13); Offsite (Apr 15–17)', 'Release (May 10)']);
   });
 
   it('emits capacity and planned rows below the event row', () => {

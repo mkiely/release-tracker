@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { Plan, Sprint, Team, WorkItem } from '../types';
-import { fmtShort } from '../lib/dates';
+import { fmtShort, fmtSpan } from '../lib/dates';
 import { sprintVel, sumPoints, type EventChip } from '../lib/derive';
 import { getActions } from '../store/store';
 import { EventBadge } from './Badges';
@@ -353,7 +353,7 @@ export function StreamSprintColumn({
         </span>
         {freezeChip && (
           <div style={{ alignSelf: 'flex-start' }}>
-            <EventBadge date={fmtShort(freezeChip.dateISO)} critical>
+            <EventBadge date={fmtSpan(freezeChip.startISO, freezeChip.endISO)} critical>
               {freezeChip.label}
             </EventBadge>
           </div>

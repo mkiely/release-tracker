@@ -26,7 +26,7 @@ const release = (overrides: Partial<Plan> = {}): Plan =>
       aStream({ id: 'ws_pay', name: 'Payments', externalId: 'EPIC-1', engineersRequired: 2 }),
       aStream({ id: 'ws_auth', name: 'Auth', externalId: 'EPIC-2' }),
     ],
-    events: [anEvent({ id: 'ev1', label: 'GA', dateISO: '2026-04-24' })],
+    events: [anEvent({ id: 'ev1', label: 'GA', startISO: '2026-04-24', endISO: '2026-04-24' })],
     sprints: [
       aSprint({ id: 'sp1', name: 'Sprint 1', startISO: '2026-04-13', endISO: '2026-04-26', daysOff: 2 }),
       aSprint({ id: 'sp2', name: 'Sprint 2', startISO: '2026-04-27', endISO: '2026-05-10' }),

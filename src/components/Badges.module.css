@@ -21,6 +21,32 @@
   flex: 0 0 auto;
 }
 
+/* Importance tones. The app has no spare hue: every status colour already means
+   something on the same row, and amber is the freeze. So importance is carried by
+   weight, from the theme's own ink and lines — which is also why it holds in all
+   six themes. */
+.low {
+  color: var(--rt-t3);
+  background: transparent;
+  border-color: var(--rt-line);
+}
+.low .flag {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--rt-t3);
+}
+.high {
+  color: var(--rt-on-ink);
+  background: var(--rt-ink);
+  border-color: var(--rt-ink);
+}
+.high .flag {
+  background: var(--rt-on-ink);
+}
+.high .date {
+  color: var(--rt-on-ink);
+  opacity: 0.75;
+}
+
 /* Warning icon for the critical (code-freeze) variant — replaces the plain flag. */
 .warnIcon {
   display: inline-flex;

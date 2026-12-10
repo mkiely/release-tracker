@@ -16,6 +16,7 @@ import {
   type LegacyAppState,
   type LegacyWorkItem,
   type ReleaseCatalog,
+  type ReleaseEvent,
   type Sprint,
   type Team,
   type WorkStream,
@@ -92,6 +93,26 @@ export function migrate(persisted: PersistedState): AppState | null {
         const { codeFreezeISO, ...rest } = t as Team & { codeFreezeISO?: string | null };
         return { ...rest, workStreams: stampPlanFreeze(t.workStreams, codeFreezeISO ?? null, builds) };
       }),
+    };
+  }
+
+  // v36 → v37: events span whole days and carry an importance. Every stored event
+  // was a single day, so it becomes a one-day span at normal importance and shows
+  // exactly where it did. Parked releases convert too, so a seed arrives current.
+  if (s.version === 36) {
+    const span = (e: ReleaseEvent): ReleaseEvent => {
+      const { dateISO, ...rest } = e as ReleaseEvent & { dateISO?: string };
+      const day = dateISO ?? todayISO();
+      return { ...rest, startISO: day, endISO: day, importance: 'normal' };
+    };
+    s = {
+      ...s,
+      version: 37,
+      teams: s.teams.map((t) => ({ ...t, events: t.events.map(span) })),
+      awaitingSeed: s.awaitingSeed && {
+        ...s.awaitingSeed,
+        releases: s.awaitingSeed.releases.map((r) => ({ ...r, events: r.events.map(span) })),
+      },
     };
   }
 

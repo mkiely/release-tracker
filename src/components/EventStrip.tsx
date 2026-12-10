@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { EventChip } from '../lib/derive';
-import { fmtShort } from '../lib/dates';
+import { fmtSpan } from '../lib/dates';
 import { EventBadge } from './Badges';
 
 export function EventStrip({
@@ -77,7 +77,7 @@ export function EventStrip({
         }}
       >
         {events.map((e) => (
-          <EventBadge key={e.id} date={fmtShort(e.dateISO)} critical={e.critical} onClick={onEventClick ? () => onEventClick(e.id) : undefined}>
+          <EventBadge key={e.id} date={fmtSpan(e.startISO, e.endISO)} critical={e.critical} importance={e.importance} onClick={onEventClick ? () => onEventClick(e.id) : undefined}>
             {e.label}
           </EventBadge>
         ))}
@@ -85,7 +85,7 @@ export function EventStrip({
       {/* visible run */}
       <div style={{ display: 'flex', gap: 5, alignItems: 'center', minWidth: 0 }}>
         {events.slice(0, vis).map((e) => (
-          <EventBadge key={e.id} date={fmtShort(e.dateISO)} critical={e.critical} onClick={onEventClick ? () => onEventClick(e.id) : undefined}>
+          <EventBadge key={e.id} date={fmtSpan(e.startISO, e.endISO)} critical={e.critical} importance={e.importance} onClick={onEventClick ? () => onEventClick(e.id) : undefined}>
             {e.label}
           </EventBadge>
         ))}

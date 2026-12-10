@@ -1,5 +1,5 @@
 import type { SprintViewProps } from '../hooks/useSprintView';
-import { fmtShort } from '../lib/dates';
+import { fmtSpan } from '../lib/dates';
 import { groupItemsByStream, sumPoints } from '../lib/derive';
 import { EditSprintButton, ReleaseActions, TopBar } from '../components/AppChrome';
 import { SprintMeta } from '../components/SprintMeta';
@@ -124,7 +124,7 @@ export function SprintView({
         >
           <span className="tag">Events</span>
           {evts.map((e) => (
-            <EventBadge key={e.id} date={fmtShort(e.dateISO)} critical={e.critical} onClick={() => onOpenEvent(e.id)}>
+            <EventBadge key={e.id} date={fmtSpan(e.startISO, e.endISO)} critical={e.critical} importance={e.importance} onClick={() => onOpenEvent(e.id)}>
               {e.label}
             </EventBadge>
           ))}

@@ -35,6 +35,9 @@ import { adoptSeedChoice } from './storage';
 import type { SeedChoice } from './seedChoice';
 
 /** Result of a sync attempt, shaped so the UI can craft a precise toast. */
+/** What the event form edits: everything about an event but its identity. */
+export type EventInput = Pick<ReleaseEvent, 'label' | 'startISO' | 'endISO' | 'importance'>;
+
 export type SyncOutcome =
   | { ok: true; result: SyncResult }
   | { ok: false; reason: 'no-connector' | 'error'; message: string };
@@ -142,8 +145,8 @@ export interface Actions {
   setAutoSync: (releaseId: string, minutes: number | null) => void;
   createWorkStream: (releaseId: string, name: string) => WorkStream | null;
   updateWorkStream: (releaseId: string, wsId: string, patch: Partial<Pick<WorkStream, 'name' | 'engineersRequired' | 'planningState' | 'codeFreezeISO' | 'muted'>>) => void;
-  createEvent: (releaseId: string, input: { label: string; dateISO: string }) => void;
-  updateEvent: (releaseId: string, eventId: string, patch: Partial<Pick<ReleaseEvent, 'label' | 'dateISO'>>) => void;
+  createEvent: (releaseId: string, input: EventInput) => void;
+  updateEvent: (releaseId: string, eventId: string, patch: Partial<EventInput>) => void;
   deleteEvent: (releaseId: string, eventId: string) => void;
   updateSprint: (releaseId: string, sprintId: string, patch: Partial<Sprint>) => void;
   createItem: (
@@ -297,7 +300,9 @@ export function createActions(ctx: ActionContext): Actions {
         events: payload.events.map((e) => ({
           id: uid('ev'),
           label: e.label || 'Event',
-          dateISO: e.dateISO,
+          startISO: e.startISO,
+          endISO: e.endISO,
+          importance: e.importance,
           externalId: e.externalId ?? null,
         })),
         // Carry sprints (with externalId) so days off reattach on the first sync,
@@ -358,9 +363,11 @@ export function createActions(ctx: ActionContext): Actions {
       });
     },
 
-    createEvent: (releaseId, { label, dateISO }) => {
+    createEvent: (releaseId, { label, startISO, endISO, importance }) => {
       if (!release(releaseId)) return;
-      const ev = { id: uid('ev'), label: label || 'Event', dateISO: dateISO || todayISO(), externalId: null };
+      const start = startISO || todayISO();
+      // A span that ends before it starts collapses to its first day.
+      const ev: ReleaseEvent = { id: uid('ev'), label: label || 'Event', startISO: start, endISO: endISO > start ? endISO : start, importance, externalId: null };
       commit((d) => {
         d.teams = d.teams.map((r) =>
           r.id === releaseId ? { ...r, events: [...r.events, ev] } : r,

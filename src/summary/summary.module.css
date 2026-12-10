@@ -317,6 +317,9 @@
   color: var(--rt-t2);
   white-space: nowrap;
 }
+/* Importance, by weight as on the app's EventBadge: low recedes, high is solid ink. */
+.evLow { background: transparent; color: var(--rt-t3); box-shadow: inset 0 0 0 1px var(--rt-line); }
+.evHigh { background: var(--rt-ink); color: var(--rt-on-ink); font-weight: var(--rt-fw-semibold); }
 
 /* Work-stream cards */
 .streamGrid {

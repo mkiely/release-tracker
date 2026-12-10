@@ -90,10 +90,10 @@ describe('eventsIn', () => {
     ...aRoster({ id: 'r', name: 'R' }),
     workStreams: [],
     events: [
-      { id: 'e3', label: 'C', dateISO: '2026-04-25', externalId: null },
-      { id: 'e1', label: 'A', dateISO: '2026-04-13', externalId: null },
-      { id: 'e2', label: 'B', dateISO: '2026-04-20', externalId: null },
-      { id: 'e4', label: 'D', dateISO: '2026-05-01', externalId: null }, // outside sprint 1
+      anEvent({ id: 'e3', label: 'C', startISO: '2026-04-25', endISO: '2026-04-25' }),
+      anEvent({ id: 'e1', label: 'A', startISO: '2026-04-13', endISO: '2026-04-13' }),
+      anEvent({ id: 'e2', label: 'B', startISO: '2026-04-20', endISO: '2026-04-20' }),
+      anEvent({ id: 'e4', label: 'D', startISO: '2026-05-01', endISO: '2026-05-01' }), // outside sprint 1
     ],
     sprints: buildSprints('2026-04-13', {}),
     externalId: null,
@@ -112,14 +112,27 @@ describe('eventsIn', () => {
   it('includes events on the boundary dates', () => {
     const r = release();
     const sp1 = r.sprints[0];
-    expect(eventsIn(r, sp1).some((e) => e.dateISO === sp1.startISO)).toBe(true);
+    expect(eventsIn(r, sp1).some((e) => e.startISO === sp1.startISO)).toBe(true);
+  });
+
+  it('places a span on every sprint it overlaps, and on none it misses', () => {
+    const r = release();
+    const [sp1, sp2] = r.sprints; // Apr 13–26, Apr 27–May 10
+    r.events = [
+      anEvent({ id: 'across', startISO: '2026-04-24', endISO: '2026-04-28' }),
+      anEvent({ id: 'inside', startISO: '2026-04-14', endISO: '2026-04-16' }),
+      anEvent({ id: 'before', startISO: '2026-04-01', endISO: '2026-04-12' }),
+      anEvent({ id: 'edge', startISO: '2026-04-10', endISO: '2026-04-13' }),
+    ];
+    expect(eventsIn(r, sp1).map((e) => e.id)).toEqual(['edge', 'inside', 'across']);
+    expect(eventsIn(r, sp2).map((e) => e.id)).toEqual(['across']);
   });
 });
 
 describe('sprintEventChips', () => {
   // Sprint 1 = Apr 13–26, Sprint 2 = Apr 27–May 10 (aPlan's default pair).
   const withStreams = (streams: WorkStream[], buildDeadlines: Plan['buildDeadlines'] = undefined): Plan =>
-    aPlan({ workStreams: streams, buildDeadlines, events: [anEvent({ id: 'ev1', label: 'Design review', dateISO: '2026-04-20' })] });
+    aPlan({ workStreams: streams, buildDeadlines, events: [anEvent({ id: 'ev1', label: 'Design review', startISO: '2026-04-20', endISO: '2026-04-20' })] });
   const at = (build: string, dateISO: string) => ({ dateISO, build, missed: null });
 
   it('chips each build a stream tracks once, in the sprint its freeze falls in', () => {
@@ -166,7 +179,7 @@ describe('parseFreezeChipId', () => {
     const r = aPlan({
       workStreams: [aStream({ id: 'ws_7', name: 'API', codeFreezeISO: '2026-04-16' }), aStream({ id: 'ws_8', targetBuild: '9.1' })],
       buildDeadlines: { ws_8: { dateISO: '2026-04-24', build: '9.1', missed: null } },
-      events: [anEvent({ id: 'ev1', dateISO: '2026-04-20' })],
+      events: [anEvent({ id: 'ev1', startISO: '2026-04-20', endISO: '2026-04-20' })],
     });
     const [stream, event, build] = sprintEventChips(r, r.sprints[0]);
     expect(parseFreezeChipId(stream.id)).toEqual({ kind: 'stream', wsId: 'ws_7' });

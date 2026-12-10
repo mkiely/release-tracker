@@ -21,7 +21,7 @@
 // first sync (applySync matches sprints by externalId; daysOff is app-owned and
 // survives). Events keep theirs for the same reason.
 
-import type { MemberOverride, Plan, ReleaseConnector, Team } from '../types';
+import type { EventImportance, MemberOverride, Plan, ReleaseConnector, Team } from '../types';
 import { todayISO } from './dates';
 import { MAX_URL_LENGTH, decodeJson, encodeJson } from './urlCodec';
 
@@ -34,7 +34,7 @@ export const SHARE_PARAM = 'share';
  *  what is still ahead, and `startISO` goes. Older links still decode — the added
  *  fields are simply absent, and the recipient's sync seeds those flags from the
  *  connector's own defaults. */
-const SHARE_VERSION = 4;
+const SHARE_VERSION = 5;
 
 /** Per-sprint metadata that travels in a share. Dates/name are for pre-sync
  *  display; `externalId` + `daysOff` are what make days off reattach on sync. */
@@ -49,7 +49,9 @@ interface ShareSprint {
 /** A calendar event that travels in a share. */
 interface ShareEvent {
   label: string;
-  dateISO: string;
+  startISO: string;
+  endISO: string;
+  importance: EventImportance;
   externalId: string | null;
 }
 
@@ -98,8 +100,9 @@ export interface SharePayload {
 export function buildSharePayload(plan: Plan, today: string = todayISO()): SharePayload | null {
   if (!plan.connector) return null;
   const ahead = plan.sprints.filter((s) => s.endISO >= today);
-  // Events from the current sprint on: the ones a recipient will see on a sprint
-  // that is still running or still to come.
+  // Events still running from the current sprint on: the ones a recipient will see
+  // on a sprint that is still running or still to come. A span that started before
+  // but ends inside it still shows there, so it travels.
   const fromISO = ahead[0]?.startISO ?? today;
   return {
     v: SHARE_VERSION,
@@ -107,8 +110,8 @@ export function buildSharePayload(plan: Plan, today: string = todayISO()): Share
     externalId: plan.externalId,
     connector: plan.connector,
     events: plan.events
-      .filter((e) => e.dateISO >= fromISO)
-      .map((e) => ({ label: e.label, dateISO: e.dateISO, externalId: e.externalId })),
+      .filter((e) => e.endISO >= fromISO)
+      .map((e) => ({ label: e.label, startISO: e.startISO, endISO: e.endISO, importance: e.importance, externalId: e.externalId })),
     sprints: ahead.map((s) => ({
       name: s.name,
       startISO: s.startISO,
@@ -156,7 +159,14 @@ export async function decodeSharePayload(encoded: string): Promise<SharePayload 
   ) {
     return null;
   }
-  return p as SharePayload;
+  // A v4 link's events were single days (`dateISO`, no importance): read them as
+  // one-day spans at normal importance rather than refusing a link still in use.
+  const events = p.events.map((e) => {
+    const { dateISO, ...rest } = e as Partial<ShareEvent> & { dateISO?: string };
+    return { ...rest, startISO: rest.startISO ?? dateISO, endISO: rest.endISO ?? rest.startISO ?? dateISO, importance: rest.importance ?? 'normal' };
+  });
+  if (events.some((e) => typeof e.startISO !== 'string')) return null;
+  return { ...p, events } as SharePayload;
 }
 
 /** Result of attempting to build a share link from a plan. */

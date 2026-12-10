@@ -438,6 +438,7 @@ export function seed(today: string = todayISO()): AppState {
 
   const builds = demoBuilds(today);
   const at = (offset: number) => addDays(start, offset);
+  const day = (iso: string) => ({ startISO: iso, endISO: iso });
 
   const team: Team = {
     id: DEMO_TEAM_ID,
@@ -447,12 +448,16 @@ export function seed(today: string = todayISO()): AppState {
     externalId: null,
     workStreams: streams,
     events: [
-      { id: 'ev_demo_1', label: 'Kickoff', dateISO: at(0), externalId: null },
-      { id: 'ev_demo_2', label: 'Beta', dateISO: at(fridayBefore(4)), externalId: null },
-      { id: 'ev_demo_3', label: 'Design review', dateISO: at(startOffsets[5] + 9), externalId: null },
-      { id: 'ev_demo_4', label: 'Beta 2', dateISO: at(fridayBefore(8)), externalId: null },
-      { id: 'ev_demo_5', label: 'RC cut', dateISO: at(startOffsets[10]), externalId: null },
-      { id: 'ev_demo_6', label: 'GA', dateISO: at(PLAN_DAYS - 3), externalId: null },
+      { id: 'ev_demo_1', label: 'Kickoff', ...day(at(0)), importance: 'normal', externalId: null },
+      { id: 'ev_demo_2', label: 'Beta', ...day(at(fridayBefore(4))), importance: 'high', externalId: null },
+      // Wed–Thu of sprint 6's second week: a multi-day event inside one sprint.
+      { id: 'ev_demo_3', label: 'Design review', startISO: at(startOffsets[5] + 9), endISO: at(startOffsets[5] + 10), importance: 'low', externalId: null },
+      // Thu to the next Tue: a span that crosses the boundary into sprint 9, so it
+      // shows on both rows.
+      { id: 'ev_demo_7', label: 'Team offsite', startISO: at(startOffsets[8] - 4), endISO: at(startOffsets[8] + 1), importance: 'normal', externalId: null },
+      { id: 'ev_demo_4', label: 'Beta 2', ...day(at(fridayBefore(8))), importance: 'high', externalId: null },
+      { id: 'ev_demo_5', label: 'RC cut', ...day(at(startOffsets[10])), importance: 'normal', externalId: null },
+      { id: 'ev_demo_6', label: 'GA', ...day(at(PLAN_DAYS - 3)), importance: 'high', externalId: null },
     ],
     sprints,
     connector: null,

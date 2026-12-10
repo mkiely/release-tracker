@@ -34,6 +34,18 @@ export const fmtShort = (iso: string): string => {
   return `${PMON[d.getMonth()]} ${d.getDate()}`;
 };
 
+/** An inclusive whole-day span: 'Apr 13' for one day, 'Apr 13–17' within a month,
+ *  'Apr 28 – May 2' across one. Same-month ranges drop the repeated month so a
+ *  chip stays short. */
+export const fmtSpan = (startISO: string, endISO: string): string => {
+  if (endISO <= startISO) return fmtShort(startISO);
+  const a = dOf(startISO);
+  const b = dOf(endISO);
+  return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()
+    ? `${fmtShort(startISO)}–${b.getDate()}`
+    : `${fmtShort(startISO)} – ${fmtShort(endISO)}`;
+};
+
 /** 'Apr 13, 2026' — for dates that leave their context, e.g. the standalone
  *  summary viewer. */
 export const fmtLong = (iso: string): string => {

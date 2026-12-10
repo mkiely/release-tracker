@@ -12,7 +12,7 @@ import { SummaryKey } from './SummaryKey';
 import { unpointedWarns } from '../lib/derive';
 import { statusVars, warningVars } from '../components/statusVars';
 import { Icon } from '../components/Icon';
-import { fmtLong, fmtShort } from '../lib/dates';
+import { fmtLong, fmtShort, fmtSpan } from '../lib/dates';
 import styles from './summary.module.css';
 
 /** Human date from the snapshot's ISO timestamp (date part only). */
@@ -812,7 +812,12 @@ export function SummaryView({ snapshot, onBack }: { snapshot: SnapshotPayload; o
                 {sp.events.map((e, j) => (
                   <span
                     key={j}
-                    className={styles.evChip}
+                    className={
+                      e.critical
+                        ? styles.evChip
+                        : `${styles.evChip} ${e.importance === 'high' ? styles.evHigh : e.importance === 'low' ? styles.evLow : ''}`
+                    }
+                    title={fmtSpan(e.dateISO, e.endISO ?? e.dateISO)}
                     style={e.critical ? { background: warningVars().soft, color: warningVars().text } : undefined}
                   >
                     {e.critical && Icon.snowflake}

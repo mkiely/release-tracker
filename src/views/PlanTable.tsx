@@ -1,6 +1,6 @@
 import type { ReleaseViewProps } from '../hooks/usePlanView';
 import { HistoryFoldBar } from '../components/Fold';
-import { fmtShort } from '../lib/dates';
+import { fmtShort, fmtSpan } from '../lib/dates';
 import { SegBar, EventBadge, StatusPill } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
 import { TeamChrome } from '../components/TeamChrome';
@@ -58,7 +58,7 @@ function F3SprintRow({
           {events.map((e) => (
             // The 360px left column fits ~30 characters beside the date — enough for a
             // stream freeze chip ("SDK & Developer Tools freeze") to read whole.
-            <EventBadge key={e.id} date={fmtShort(e.dateISO)} max={30} critical={e.critical} onClick={() => onOpenEvent(e.id)}>
+            <EventBadge key={e.id} date={fmtSpan(e.startISO, e.endISO)} max={30} critical={e.critical} importance={e.importance} onClick={() => onOpenEvent(e.id)}>
               {e.label}
             </EventBadge>
           ))}
