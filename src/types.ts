@@ -304,9 +304,8 @@ export type Plan = Team & {
 /**
  * LEGACY: a release cycle as persisted through schema v33 — a team's sprint
  * schedule, work streams and events for one release. Since v34 the team owns its
- * plan ({@link Plan}); this shape survives only for the migration, the seed-choice
- * screen (releases parked until each team picks its seed) and the demo seeds that
- * build them.
+ * plan ({@link Plan}); this shape survives only for the migration and the seed-choice
+ * screen (releases parked until each team picks its seed).
  */
 export interface Release {
   id: string;

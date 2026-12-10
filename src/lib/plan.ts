@@ -34,9 +34,8 @@ export function planById(state: AppState, teamId: string, today: string = todayI
 export const planStartISO = (plan: { sprints: readonly Sprint[] }, fallback: string = todayISO()): string =>
   plan.sprints[0]?.startISO ?? fallback;
 
-/** A v33 release read as a plan, for the code that still meets one: the migration
- *  (stamping readings before the move) and the demo seed (authoring history on its
- *  releases). The team fields come from the release's roster, or stand empty. */
+/** A v33 release read as a plan, for the code that still meets one: the migration,
+ *  stamping readings before the move. The team fields come from the release's roster, or stand empty. */
 export function planOfRelease(release: Release, roster?: Roster): Plan {
   return {
     id: release.id,

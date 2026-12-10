@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CHRONIC_SLIPS, blockedSinceFromReadings, carryOver, closingStale, historicContention, openingLate, scopeChange, scopeSeries, sprintInjection, sprintReview } from './sprintHistory';
 import { buildSprintReading } from './sprintReadings';
 import { assessRelease } from './streamAssessment';
-import { seed } from './seed';
+import { DEMO_TEAM_ID, seed } from './seed';
 import { todayISO } from './dates';
 import { aPlan, aSprint, aStream, aTeamOf, anItem } from '../test/factories';
 import type { Plan, Sprint, Roster, WorkItem } from '../types';
@@ -324,36 +324,34 @@ describe('the seeded story, read back', () => {
   const rel = (id: string) => selPlans(s).find((r) => r.id === id)!;
   const itemsOf = (id: string) => s.items.filter((i) => i.teamId === id);
 
-  it('Nexus: the rate-limiting item is chronic carry-over', () => {
-    const chronic = carryOver(rel('team_integrations'), itemsOf('team_integrations'), today).filter((c) => c.chronic);
+  it('the rate-limiting item is chronic carry-over', () => {
+    const chronic = carryOver(rel(DEMO_TEAM_ID), itemsOf(DEMO_TEAM_ID), today).filter((c) => c.chronic);
     const subject = (id: string) => s.items.find((i) => i.id === id)!.subject;
     expect(chronic.map((c) => subject(c.id))).toEqual(['Per-tenant rate limiting on the edge']);
   });
 
-  it('Nexus: growth is API Gateway after it declared complete; the rest is planning', () => {
-    const nexus = rel('team_integrations');
-    const c = scopeChange(nexus);
-    const gateway = nexus.workStreams.find((w) => w.name === 'API Gateway')!;
+  it('growth is API Gateway after it declared complete; the rest is planning', () => {
+    const plan = rel(DEMO_TEAM_ID);
+    const c = scopeChange(plan);
+    const gateway = plan.workStreams.find((w) => w.name === 'API Gateway')!;
     expect(c.byStream.filter((e) => e.grownPts > 0).map((e) => e.workStreamId)).toEqual([gateway.id]);
-    expect(c.planningPts).toBeGreaterThan(c.grownPts * 10);
+    expect(c.planningPts).toBeGreaterThan(c.grownPts * 5);
   });
 
-  it('Orion: the cookie plan shows as added in its sprint review', () => {
-    const orion = rel('team_core');
-    const review = sprintReview(orion, orion.sprints[2], today)!;
+  it('the cookie plan shows as added in its sprint review', () => {
+    const plan = rel(DEMO_TEAM_ID);
+    const review = sprintReview(plan, plan.sprints[5], today)!;
     const cookie = s.items.find((i) => i.subject === 'Define third-party cookie deprecation plan')!;
     expect(review.added.map((i) => i.id)).toContain(cookie.id);
     expect(review.committed.map((i) => i.id)).not.toContain(cookie.id);
   });
 
-  it('every elapsed demo sprint is recorded, not estimated', () => {
-    for (const id of ['team_core', 'team_integrations']) {
-      const r = rel(id);
-      const team = s.teams.find((t) => t.id === r.id);
-      const h = historicContention(r, assessRelease(r, team, itemsOf(id)));
-      const elapsed = r.sprints.filter((x) => x.startISO <= today).length;
-      expect(h.recordedSprints).toBe(elapsed);
-    }
+  it('every elapsed sprint is recorded, not estimated', () => {
+    const r = rel(DEMO_TEAM_ID);
+    const team = s.teams.find((t) => t.id === r.id);
+    const h = historicContention(r, assessRelease(r, team, itemsOf(DEMO_TEAM_ID)));
+    const elapsed = r.sprints.filter((x) => x.startISO <= today).length;
+    expect(h.recordedSprints).toBe(elapsed);
   });
 });
 

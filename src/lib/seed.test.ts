@@ -1,154 +1,182 @@
 import { describe, expect, it } from 'vitest';
-import { seed } from './seed';
-import { selPlans } from '../store/selectors';
+import { DEMO_ACTIVE_SPRINT, DEMO_STREAM_CASES, DEMO_TEAM_ID, demoBuilds, seed } from './seed';
+import { planOf } from './plan';
+import { addDays, dOf, todayISO } from './dates';
 import { SCHEMA_VERSION } from '../types';
-import { CANONICAL_BY_FIELD } from './connectorFields';
+import { segmentsOfItems, sprintIndex } from './streamTimeline';
+import { assessStreams } from './streamAssessment';
+
+const today = todayISO();
+const s = seed(today);
+const team = s.teams[0];
+const plan = planOf(team, today, s.builds);
+const stream = (name: string) => team.workStreams.find((w) => w.name === name)!;
+const itemsOf = (name: string) => s.items.filter((i) => i.workStreamId === stream(name).id);
 
 describe('seed', () => {
-  it('produces state at the current schema version', () => {
-    expect(seed().version).toBe(SCHEMA_VERSION);
+  it('produces one local team at the current schema version, with no legacy links to redirect', () => {
+    expect(s.version).toBe(SCHEMA_VERSION);
+    expect(s.awaitingSeed).toBeFalsy();
+    expect(s.teams.map((t) => t.id)).toEqual([DEMO_TEAM_ID]);
+    expect(team.connector).toBeNull();
+    expect(s.meta.releaseRedirects).toBeUndefined();
+    expect(s.items.every((i) => i.teamId === DEMO_TEAM_ID)).toBe(true);
   });
 
-  it('runs its releases through the team migration: one plan per team, old ids redirected', () => {
-    const state = seed();
-    expect(state.awaitingSeed).toBeFalsy();
-    expect(state.teams.map((t) => t.id)).toEqual(['team_core', 'team_integrations', 'team_edge']);
-    expect(state.meta.releaseRedirects).toEqual({ rel_demo: 'team_core', rel_nexus: 'team_integrations', rel_edge: 'team_edge' });
-    const teamIds = new Set(state.teams.map((t) => t.id));
-    expect(state.items.every((i) => teamIds.has(i.teamId))).toBe(true);
+  it('is deterministic: the same day seeds the same state, ids and all', () => {
+    expect(seed('2026-12-09')).toEqual(seed('2026-12-09'));
   });
 
-  it('seeds teams with plans, and items', () => {
-    const state = seed();
-    const releases = selPlans(state);
-    const { teams } = state;
-    const { items } = state;
-    expect(teams.length).toBeGreaterThan(0);
-    expect(releases.length).toBeGreaterThan(0);
-    expect(items.length).toBeGreaterThan(0);
+  it('snaps to Monday: every sprint starts on one, and any day of a week lands in the same place', () => {
+    for (let k = 0; k < 7; k++) {
+      const day = addDays('2026-12-07', k);
+      const t = seed(day).teams[0];
+      expect(t.sprints.every((sp) => dOf(sp.startISO).getDay() === 1), day).toBe(true);
+      expect(t.sprints[0].startISO, day).toBe(seed('2026-12-07').teams[0].sprints[0].startISO);
+      const active = t.sprints.findIndex((sp) => sp.startISO <= day && day <= sp.endISO);
+      expect(active, day).toBe(DEMO_ACTIVE_SPRINT);
+    }
+    // The next Monday moves the whole calendar on a week.
+    expect(seed('2026-12-14').teams[0].sprints[0].startISO).toBe(addDays(seed('2026-12-07').teams[0].sprints[0].startISO, 7));
   });
 
-  it('sets build: null on all items by default', () => {
-    const { items } = seed();
-    const missing = items.filter((i) => !('build' in i));
-    expect(missing).toHaveLength(0);
+  it('keeps variable sprint lengths and days off, as a connector calendar can have', () => {
+    const lengths = team.sprints.map((sp) => Math.round((dOf(sp.endISO).getTime() - dOf(sp.startISO).getTime()) / 86_400_000) + 1);
+    expect(new Set(lengths)).toEqual(new Set([7, 14, 21]));
+    expect(team.sprints.some((sp) => sp.daysOff > 0)).toBe(true);
   });
 
-  it('seeds Orion 1.5 patch items on the demo release', () => {
-    const { items } = seed();
-    const patches = items.filter((i) => i.teamId === 'team_core' && i.build === 'Orion 1.5');
-    expect(patches).toHaveLength(5);
+  it('has an engineering manager and a product manager outside capacity', () => {
+    expect(team.members.filter((m) => m.nonContributing)).toHaveLength(2);
   });
 
-  it('seeds Nexus Beta 2 patch items on the nexus release', () => {
-    const state = seed();
-    const releases = selPlans(state);
-    const { items } = state;
-    const nexus = releases.find((r) => r.id === 'team_integrations')!;
-    const carriedStreamIds = new Set(nexus.workStreams.filter((w) => w.name === 'Beta 2 Carryover').map((w) => w.id));
-    // Patches sit in the 1.0 streams; exclude the Beta 2 stream's own items.
-    const patches = items.filter(
-      (i) => i.teamId === 'team_integrations' && i.build === 'Nexus Beta 2' && !carriedStreamIds.has(i.workStreamId ?? ''),
-    );
-    expect(patches).toHaveLength(3);
+  it('dates nothing after today', () => {
+    const end = new Date(`${addDays(today, 1)}T00:00:00`).getTime();
+    for (const i of s.items) expect(new Date(i.updatedISO!).getTime(), i.key).toBeLessThan(end);
   });
 
-  it('seeds a build catalog, and Nexus streams covering each deadline case', () => {
-    const state = seed();
-    const labels = new Set(state.builds.map((b) => b.label));
-    const nexus = selPlans(state).find((r) => r.id === 'team_integrations')!;
-    const deadline = (name: string) => nexus.buildDeadlines?.[nexus.workStreams.find((w) => w.name === name)!.id];
-    // Every declared target is in the catalog — nothing warns.
-    for (const ws of nexus.workStreams) if (ws.targetBuild) expect(labels.has(ws.targetBuild)).toBe(true);
-    // On target: Data Ingestion aims at 1.0 and gets 1.0's freeze, which is the plan's.
-    expect(deadline('Data Ingestion')).toMatchObject({ build: 'Nexus 1.0', missed: null, dateISO: nexus.codeFreezeISO });
-    // Missed: Beta 2 froze with work left, so the stream tracks Beta 2.1.
-    expect(deadline('Beta 2 Carryover')).toMatchObject({ build: 'Nexus Beta 2.1', missed: 'Nexus Beta 2' });
-    // No target: no build deadline at all.
-    expect(deadline('Reporting & Analytics')).toBeUndefined();
-    expect(state.items.filter((i) => i.workStreamId === nexus.workStreams.find((w) => w.name === 'Beta 2 Carryover')!.id)).toHaveLength(2);
+  it('marks every item HTML and local: no baseline, no author', () => {
+    for (const i of s.items) {
+      expect(i.descriptionFormat).toBe('html');
+      expect(i.externalId).toBeNull();
+      expect(i.syncedValues).toBeNull();
+      expect(i.createdBy).toBeNull();
+    }
+    const rich = s.items.filter((i) => i.description.includes('<h3>') || i.description.includes('<table>'));
+    expect(rich.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('no stream in any demo carries the retired build field', () => {
-    for (const r of selPlans(seed())) for (const ws of r.workStreams) expect('build' in ws).toBe(false);
+  it('places every item in a sprint of the plan, or none', () => {
+    const ids = new Set(team.sprints.map((sp) => sp.id));
+    for (const i of s.items) if (i.sprintId !== null) expect(ids.has(i.sprintId)).toBe(true);
   });
 
-  it('all items with a non-null build belong to an expected build label', () => {
-    const { items } = seed();
-    const knownBuilds = new Set(['Orion 1.5', 'Nexus Beta 2', 'Edge 0.9']);
-    const unknown = items.filter((i) => i.build !== null && !knownBuilds.has(i.build));
-    expect(unknown).toHaveLength(0);
+  it('draws every build label from the catalog', () => {
+    const labels = new Set(s.builds.map((b) => b.label));
+    for (const ws of team.workStreams) if (ws.targetBuild) expect(labels.has(ws.targetBuild), ws.name).toBe(true);
+    for (const i of s.items) if (i.build) expect(labels.has(i.build), i.key).toBe(true);
+    expect(s.builds).toEqual(demoBuilds(today));
+  });
+});
+
+describe('the stream table', () => {
+  it('carries one work stream per row, in table order', () => {
+    expect(team.workStreams.map((w) => w.name)).toEqual(DEMO_STREAM_CASES.map((c) => c.name));
   });
 
-  it('marks every demo (local) work item as HTML so the rich-text editor surfaces on any item', () => {
-    const { items } = seed();
-    const demoItems = items.filter((i) => i.teamId === 'team_core');
-    expect(demoItems.length).toBeGreaterThan(0);
-    expect(demoItems.every((i) => i.descriptionFormat === 'html')).toBe(true);
-  });
-
-  it('the rich HTML showcase item is a local (editable) item with real formatting and valid sprint placement', () => {
-    const state = seed();
-    const releases = selPlans(state);
-    const { items } = state;
-    const showcase = items.find((i) => i.subject === 'SSO login via identity provider')!;
-    expect(showcase).toBeDefined();
-    expect(showcase.descriptionFormat).toBe('html');
-    expect(showcase.description).toContain('<h3>');
-    // Local item → not synced → the modal renders the editor editable (toolbar shows).
-    expect(showcase.externalId).toBeNull();
-    const release = releases.find((r) => r.id === showcase.teamId)!;
-    expect(release.connector).toBeNull();
-    if (showcase.sprintId !== null) {
-      expect(release.sprints.find((s) => s.id === showcase.sprintId)).toBeDefined();
+  it('places every item in its declared sprint, and only there', () => {
+    // Hand-placed items sit on top of the table, so count the table's own items:
+    // those without a build of their own, or carrying their stream's.
+    const placed = new Set(['Fix decimal rounding on EUR refunds', 'Hotfix: Apple Pay session expiry', 'Backport JWT clock-skew tolerance', 'Card vault key rotation: waiting on HSM vendor', 'App Store review for the SDK sample app', 'Rename payment feature flag', 'Per-tenant rate limiting on the edge', 'SSO login via identity provider']);
+    for (const c of DEMO_STREAM_CASES) {
+      const mine = itemsOf(c.name).filter((i) => !placed.has(i.subject) && i.sprintId !== null);
+      const perSprint = team.sprints.map((sp) => mine.filter((i) => i.sprintId === sp.id).length);
+      expect(perSprint, c.name).toEqual([...c.occupancy].map((ch) => (ch === '.' ? 0 : Number(ch))));
     }
   });
+});
 
-  it('patch items are assigned to a valid sprint within their release', () => {
-    const state = seed();
-    const releases = selPlans(state);
-    const { items } = state;
-    const patchItems = items.filter((i) => i.build !== null);
-    for (const item of patchItems) {
-      const release = releases.find((r) => r.id === item.teamId);
-      expect(release).toBeDefined();
-      if (item.sprintId !== null) {
-        const sprint = release!.sprints.find((s) => s.id === item.sprintId);
-        expect(sprint).toBeDefined();
-      }
-    }
+describe('the scenarios it exists to cover', () => {
+  const a = assessStreams(plan, team, s.items, { today });
+  const of = (name: string) => a.streams.find((x) => x.ws?.name === name)!;
+
+  it('a stream whose work is split by a real gap', () => {
+    const segs = segmentsOfItems(itemsOf('Data Ingestion'), sprintIndex(team.sprints));
+    expect(segs).toHaveLength(2);
+    expect(segs[1].startIdx).toBeGreaterThan(segs[0].endIdx + 1);
   });
 
-  // The baseline is keyed by dirty-field name, and revert / push-preview look it up
-  // by that name. A key the registry doesn't know reads as "no baseline": revert
-  // silently restores nothing, and the push review shows an empty old value. Seeded
-  // state is stamped at the current SCHEMA_VERSION, so no migration ever gets a
-  // chance to correct one — the seed has to be right when it's written.
-  it('keys every synced baseline by a canonical dirty-field name', () => {
-    const { items } = seed();
-    const synced = items.filter((i) => i.externalId != null);
-    expect(synced.length).toBeGreaterThan(0);
-
-    for (const item of synced) {
-      expect(item.syncedValues).not.toBeNull();
-      for (const key of Object.keys(item.syncedValues!)) {
-        expect(CANONICAL_BY_FIELD.has(key)).toBe(true);
-      }
-    }
+  it('an at-risk stream with work on both sides of its freeze', () => {
+    expect(of('Checkout API').forecast.verdict).toBe('at-risk');
+    const freeze = plan.buildDeadlines![stream('Checkout API').id].dateISO!;
+    const sprintOf = new Map(team.sprints.map((sp) => [sp.id, sp]));
+    const mine = itemsOf('Checkout API').filter((i) => i.sprintId);
+    expect(mine.some((i) => sprintOf.get(i.sprintId!)!.startISO > freeze)).toBe(true);
+    expect(mine.some((i) => sprintOf.get(i.sprintId!)!.endISO < freeze)).toBe(true);
   });
 
-  it('gives synced items a sprint baseline that matches their seeded sprint', () => {
-    const { items } = seed();
-    const synced = items.filter((i) => i.externalId != null);
-    for (const item of synced) {
-      expect(item.syncedValues!.sprint).toBe(item.sprintId);
-    }
+  it('a finished stream that released its engineers', () => {
+    expect(of('Search Revamp').forecast.verdict).toBe('complete');
+    expect(itemsOf('Search Revamp').every((i) => i.status === 'Complete')).toBe(true);
   });
 
-  it('leaves local items without a baseline', () => {
-    const { items } = seed();
-    for (const item of items.filter((i) => i.externalId == null)) {
-      expect(item.syncedValues).toBeNull();
-    }
+  it('every runway verdict worth seeing', () => {
+    expect(of('API Gateway').runway.verdict).toBe('over-reserved');
+    expect(of('Auth & SSO').runway).toMatchObject({ verdict: 'under-planned', alarm: true });
+    expect(of('Reporting & Analytics').runway).toMatchObject({ verdict: 'under-planned', alarm: false, alarmMuted: true });
+    expect(of('Research Spikes').runway.verdict).toBe('unestimated');
+    expect(of('Platform Reserve').runway.verdict).toBe('unplanned');
+    expect(of('Webhooks').runway.verdict).toBe('unconfigured');
+  });
+
+  it('a stream that missed its target build and tracks the next one in the line', () => {
+    expect(plan.buildDeadlines![stream('Beta Carryover').id]).toMatchObject({ build: 'Halcyon 3.0 Beta 2', missed: 'Halcyon 3.0 Beta' });
+    expect(itemsOf('Beta Carryover').some((i) => i.status !== 'Complete')).toBe(true);
+  });
+
+  it('time-varying contention: overbooked now, inside capacity once the earlier deadlines pass', () => {
+    expect(a.contention.overAllocated).toBe(true);
+    expect(a.contention.overbooked!.toISO < team.sprints[team.sprints.length - 1].startISO).toBe(true);
+    // Mobile SDK aims at 3.1, past 3.0, so it holds its engineer the longest.
+    const sdk = plan.buildDeadlines![stream('Mobile SDK').id].dateISO!;
+    expect(sdk > plan.buildDeadlines![stream('Checkout API').id].dateISO!).toBe(true);
+  });
+
+  it('a muted stream heavy enough to matter, kept out of the capacity maths', () => {
+    const muted = stream('Legacy Roll-up');
+    expect(muted).toMatchObject({ muted: true, planningState: 'open' });
+    expect(itemsOf('Legacy Roll-up').length).toBeGreaterThan(0);
+    const counted = team.workStreams.filter((w) => !w.muted && w.name !== 'Search Revamp' && w.name !== 'Platform Reserve' && w.name !== 'Research Spikes');
+    expect(a.contention.totalRequired).toBe(counted.reduce((n, w) => n + (w.engineersRequired ?? 0), 0));
+  });
+
+  it('a per-stream freeze override earlier than its deadline would be', () => {
+    const ws = stream('Reporting & Analytics');
+    expect(ws.codeFreezeISO! < team.codeFreezeISO!).toBe(true);
+  });
+
+  it('a single late item, for the timeline bar minimum width', () => {
+    const segs = segmentsOfItems(itemsOf('Webhooks'), sprintIndex(team.sprints));
+    expect(segs).toEqual([expect.objectContaining({ startIdx: team.sprints.length - 1, endIdx: team.sprints.length - 1 })]);
+  });
+
+  it('unassigned items, backlog items with and without a stream, a 0 estimate and a missing one', () => {
+    expect(s.items.some((i) => i.workStreamId === null && i.sprintId !== null)).toBe(true);
+    const backlog = s.items.filter((i) => i.sprintId === null);
+    expect(backlog.some((i) => i.workStreamId === null)).toBe(true);
+    expect(backlog.some((i) => i.workStreamId !== null)).toBe(true);
+    expect(s.items.some((i) => i.points === 0)).toBe(true);
+    expect(s.items.some((i) => i.points === null && i.workStreamId !== stream('Research Spikes').id)).toBe(true);
+  });
+
+  it('patch items from the previous build, and items assigned and not', () => {
+    expect(s.items.filter((i) => i.build === 'Halcyon 2.8')).toHaveLength(3);
+    expect(s.items.some((i) => i.assignedMemberId === null)).toBe(true);
+    const nonContributing = new Set(team.members.filter((m) => m.nonContributing).map((m) => m.id));
+    expect(s.items.some((i) => i.assignedMemberId && nonContributing.has(i.assignedMemberId))).toBe(false);
+  });
+
+  it('rejects nothing silently: every occupancy row spans the calendar', () => {
+    for (const c of DEMO_STREAM_CASES) expect(c.occupancy.length, c.name).toBe(team.sprints.length);
   });
 });
