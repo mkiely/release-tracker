@@ -252,9 +252,9 @@ export function usePlanView(): ReleaseViewProps | null {
   );
   const isStreamFiltered = isAnyFacetActive(streamFacetGroups);
   const facetsActive = isStreamFiltered && axis === 'stream';
-  // Muted streams last, then alphabetical (see lib/streamOrder). The unassigned
-  // bucket (ws: null) is appended after these everywhere it appears, so it stays
-  // below even the muted ones. sortStreams copies — r.workStreams is store state.
+  // Muted streams last, then alphabetical (see lib/streamOrder). sortStreams copies
+  // — r.workStreams is store state. Where the unassigned bucket (ws: null) goes is
+  // each axis's call: the stream axis slots it above the muted streams.
   const streams = sortStreams(facetsActive ? applyFacets(r.workStreams, streamFacetGroups) : r.workStreams);
 
   const startISO = planStartISO(r);
@@ -327,9 +327,14 @@ export function usePlanView(): ReleaseViewProps | null {
   // change what the remaining streams are competing with.
   const assessment = assessStreams(r, team, items, { today, unassignedItems: unassigned });
   const { ctx, contention } = assessment;
+  // Unassigned sits between the live streams and the muted ones: it is unplanned
+  // work this team still has to place, which makes it more the screen's business
+  // than a stream someone has set aside as informational.
+  const shownAssessment = (ws: WorkStream) => assessment.byId.get(ws.id)!;
   const visibleAssessments = [
-    ...shownStreams.shown.map((ws) => assessment.byId.get(ws.id)!),
+    ...shownStreams.shown.filter((ws) => !ws.muted).map(shownAssessment),
     ...(unassigned.length > 0 ? [assessment.byId.get(null)!] : []),
+    ...shownStreams.shown.filter((ws) => ws.muted).map(shownAssessment),
   ];
 
   const streamRowOf = ({ ws, items: streamItems, health, forecast, runway, postFreezePts }: (typeof visibleAssessments)[number]): StreamRowData => {

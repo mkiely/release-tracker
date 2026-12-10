@@ -399,3 +399,15 @@
   padding-right: 12px;
   box-shadow: -10px 0 10px -8px var(--rt-shadow);
 }
+
+/* The trailing controls are centred, which collapses a divider that has no height
+   of its own to nothing; it spans the bar like the dividers between facets. */
+.filterTrailing > .filterDivider {
+  align-self: stretch;
+}
+
+/* A bare control after one (Columns) gets the bar's edge padding; a labelled
+   group brings its own. */
+.filterTrailing > .filterDivider + :not(.filterGroup) {
+  margin-left: 12px;
+}

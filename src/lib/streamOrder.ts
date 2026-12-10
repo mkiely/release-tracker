@@ -20,8 +20,9 @@ const byName = (a: WorkStream, b: WorkStream): number =>
  * the greyscale treatment: position and colour say the same thing, so neither has
  * to carry the message alone.
  *
- * The Unassigned bucket is not a WorkStream and isn't sorted here — every consumer
- * appends it after these, so it stays below even the muted ones.
+ * The Unassigned bucket is not a WorkStream and isn't sorted here — each consumer
+ * places it. The plan screen's stream axis puts it above the muted streams; the
+ * other consumers append it last.
  */
 export function compareStreams(a: WorkStream, b: WorkStream): number {
   if (a.muted !== b.muted) return a.muted ? 1 : -1;

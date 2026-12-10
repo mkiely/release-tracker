@@ -111,19 +111,25 @@ export function ItemListView(props: ItemListViewProps) {
           onClear={onClearFilters}
           search={search}
           trailing={
-            <div className={styles.filterGroup} style={{ justifyContent: 'flex-end' }}>
-              <span className={styles.filterLabel}>Group by</span>
-              <SegmentedToggle<'flat' | 'sprint'>
-                ariaLabel={`Group ${crumbLabel.toLowerCase()} by`}
-                value={groupBySprint ? 'sprint' : 'flat'}
-                onChange={(v) => { if ((v === 'sprint') !== groupBySprint) onToggleGroupBy(); }}
-                options={[
-                  { value: 'flat', label: 'All items', title: 'Show all items in one list' },
-                  { value: 'sprint', label: 'By sprint', title: 'Group items by sprint' },
-                ]}
-              />
+            // Group by reads as one more labelled group; Columns stands apart, as
+            // it does on the sprint and stream tables — it shapes the table, not
+            // which items are in it.
+            <>
+              <div className={styles.filterGroup}>
+                <span className={styles.filterLabel}>Group by</span>
+                <SegmentedToggle<'flat' | 'sprint'>
+                  ariaLabel={`Group ${crumbLabel.toLowerCase()} by`}
+                  value={groupBySprint ? 'sprint' : 'flat'}
+                  onChange={(v) => { if ((v === 'sprint') !== groupBySprint) onToggleGroupBy(); }}
+                  options={[
+                    { value: 'flat', label: 'All items', title: 'Show all items in one list' },
+                    { value: 'sprint', label: 'By sprint', title: 'Group items by sprint' },
+                  ]}
+                />
+              </div>
+              <div className={styles.filterDivider} />
               <ColumnMenu {...cols} />
-            </div>
+            </>
           }
         />
       }

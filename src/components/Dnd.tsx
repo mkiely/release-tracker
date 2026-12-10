@@ -1,7 +1,7 @@
 // Native HTML5 drag-and-drop of work items between sprints + the shared
 // capacity meter.
 
-import { useEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { Plan, Sprint, Team, WorkItem } from '../types';
 import { fmtShort } from '../lib/dates';
 import { sprintVel, sumPoints, type EventChip } from '../lib/derive';
@@ -276,8 +276,21 @@ export function SprintRail({
   notify: (msg: string) => void;
 }) {
   const draggingItem = useDrag();
+  // Centre the sprint you're on, so the ones either side of it — where people
+  // usually go next — are a click away rather than a scroll. Set scrollLeft
+  // directly: scrollIntoView would also scroll the page vertically. Instant, not
+  // smooth, so it lands before paint instead of sliding on every navigation.
+  const railRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const cur = rail?.querySelector<HTMLElement>('[data-cur="true"]');
+    if (!rail || !cur) return;
+    const railBox = rail.getBoundingClientRect();
+    const curBox = cur.getBoundingClientRect();
+    rail.scrollLeft += curBox.left + curBox.width / 2 - (railBox.left + railBox.width / 2);
+  }, [currentSprintId]);
   return (
-    <div className={styles.rail}>
+    <div ref={railRef} className={styles.rail}>
       <span className="tag" style={{ alignSelf: 'center', flex: '0 0 auto' }}>Sprints</span>
       {release.sprints.map((sp) => {
         const planned = sumPoints(allItems.filter((i) => i.sprintId === sp.id));
