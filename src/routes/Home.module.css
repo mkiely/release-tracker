@@ -7,3 +7,16 @@
   border-color: var(--rt-line-strong);
   box-shadow: 0 2px 0 var(--rt-line);
 }
+
+/* The team list follows the shared page ceiling. Cards keep a readable minimum and
+   the grid fills the row, so a wide window gets more cards per row rather than
+   three stretched ones, and a narrow one drops to fewer without scrolling sideways. */
+.teams {
+  width: 100%;
+  max-width: var(--rt-page-max-w);
+}
+.teamGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}

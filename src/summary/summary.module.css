@@ -10,7 +10,7 @@
 }
 
 .page {
-  max-width: 1040px;
+  max-width: var(--rt-page-max-w);
   margin: 0 auto;
   padding: 28px 24px 80px;
   display: flex;
