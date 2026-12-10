@@ -8,7 +8,7 @@ import { effectiveCodeFreeze } from '../lib/derive';
 import { getActions, selPlan, useStore } from '../store/store';
 import { Icon } from '../components/Icon';
 import { Modal, PButton, PField, PInput } from '../components/primitives';
-import { SegmentedToggle } from '../components/SegmentedToggle';
+import { MutedToggle, PlanningStateToggle } from './parts';
 import modalStyles from './modals.module.css';
 
 export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: string; wsId?: string; onClose: () => void }) {
@@ -88,23 +88,7 @@ export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: strin
         />
       </PField>
       <PField label="Planning status">
-        <SegmentedToggle
-          value={planning}
-          onChange={setPlanning}
-          ariaLabel="Planning status"
-          options={[
-            { value: 'open', label: 'Open', title: 'Planning in progress — under-planned capacity is flagged and can raise the alarm' },
-            { value: 'deferred', label: 'Deferred', title: 'Tickets intentionally not written yet (e.g. research pending) — mutes the alarm only' },
-            { value: 'complete', label: 'Scope complete', title: 'All work is defined — reserved capacity beyond the scope reads as over-reservation' },
-          ]}
-        />
-        <span className={modalStyles.fieldHint}>
-          {planning === 'open'
-            ? 'Planning in progress. Reserved capacity with little created work flags as under-planned.'
-            : planning === 'deferred'
-              ? 'Alarm muted (tickets deferred, e.g. research pending). Still reads un-judgeable, never on-track.'
-              : 'Scope is fully defined — the created work is the whole scope. Reserved engineers beyond it read as over-reserved and feed the rebalancing suggestion.'}
-        </span>
+        <PlanningStateToggle value={planning} onChange={setPlanning} />
       </PField>
       <PField
         label="Code freeze override"
@@ -118,20 +102,7 @@ export function WorkStreamModal({ releaseId, wsId, onClose }: { releaseId: strin
         />
       </PField>
       <PField label="Counts toward this plan">
-        <SegmentedToggle
-          value={muted ? 'muted' : 'counted'}
-          onChange={(v) => setMuted(v === 'muted')}
-          ariaLabel="Whether this stream counts toward the plan"
-          options={[
-            { value: 'counted', label: 'Counted', title: 'Normal: this stream is the team’s work and appears in every export, summary and capacity figure' },
-            { value: 'muted', label: 'Muted', title: 'Informational only: kept and browsable, but left out of exports, summaries and the plan’s capacity maths' },
-          ]}
-        />
-        <span className={modalStyles.fieldHint}>
-          {muted
-            ? 'Muted. Still synced and browsable, but left out of TSV exports, summary reports, and the plan’s capacity maths — its engineer reservation isn’t contended for and its points aren’t counted as scope.'
-            : 'Counted normally. Mute a stream that exists for reporting rather than for work this team delivers — a vestigial epic, or a roll-up someone else owns.'}
-        </span>
+        <MutedToggle muted={muted} onChange={setMuted} />
       </PField>
       <span className={modalStyles.noteBare}>
         {nameLocked

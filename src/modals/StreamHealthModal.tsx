@@ -3,7 +3,7 @@
 
 import { between, fmtShort, todayISO } from '../lib/dates';
 import { effectiveStreamCodeFreeze, streamFreezeSource, freezeSprintX, isUnpointed, sumPoints } from '../lib/derive';
-import { selPlan, selTeam, useStore } from '../store/store';
+import { getActions, selPlan, selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
 import { Icon } from '../components/Icon';
 import { Modal, PButton } from '../components/primitives';
@@ -14,9 +14,8 @@ import { StreamBurnChart } from '../components/Trend';
 import { recordedBurn } from '../lib/historyReadouts';
 import { RunwayBadge, VerdictBadge } from '../components/VerdictLine';
 import { verdictVars, warningVars } from '../components/statusVars';
-import { Row, GoneModal } from './parts';
+import { Row, GoneModal, MutedToggle, PlanningStateToggle } from './parts';
 import modalStyles from './modals.module.css';
-import styles from './StreamHealthModal.module.css';
 
 const UNPOINTED_LIST_MAX = 8;
 
@@ -56,6 +55,10 @@ export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: str
   const canForecast = configured && health.totalPts > 0;
 
   const editStream = () => openModal({ type: 'stream', releaseId, wsId });
+  // Both settings are app-owned and commit on click: this modal reads the store
+  // live, so the verdicts above re-read the moment either one changes.
+  const update = (patch: Parameters<ReturnType<typeof getActions>['updateWorkStream']>[2]) =>
+    getActions().updateWorkStream(releaseId, wsId, patch);
 
   return (
     <Modal
@@ -192,16 +195,12 @@ export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: str
       <CalcCard label="Planning runway">
         <div className={`${modalStyles.row} ${modalStyles.rowLoose} ${modalStyles.rowWrap}`}>
           <RunwayBadge verdict={runway.verdict} planningState={ws.planningState} />
-          <button
-            type="button"
-            onClick={editStream}
-            title="Edit this stream's planning status"
-            className={styles.inlineEdit}
-          >
-            planning {ws.planningState === 'complete' ? 'scope complete' : ws.planningState}
-          </button>
         </div>
         <span className={modalStyles.summaryLine}>{runway.summary}</span>
+        <div className={`${modalStyles.stack} ${modalStyles.stackTight}`}>
+          <span className="tag">Planning status</span>
+          <PlanningStateToggle value={ws.planningState} onChange={(planningState) => update({ planningState })} />
+        </div>
         {runway.judgeable && (
           <>
             <hr className={`divider ${modalStyles.rule}`} />
@@ -210,6 +209,12 @@ export function StreamHealthModal({ releaseId, wsId, onClose }: { releaseId: str
             <Row k="Unclaimed" v={`${Math.round(runway.unclaimedRunway)} pts (~${n1(runway.unclaimedSprints)} sprints)`} big />
           </>
         )}
+      </CalcCard>
+
+      {/* Whether the stream counts at all: below everything it changes, since muting
+          takes it out of the capacity maths the sections above are built from. */}
+      <CalcCard label="Counts toward this plan">
+        <MutedToggle muted={ws.muted} onChange={(muted) => update({ muted })} />
       </CalcCard>
 
       {/* Work parked past the freeze is measured by neither verdict above — it can't

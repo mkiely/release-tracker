@@ -10,3 +10,43 @@
   padding: 2px 5px;
   line-height: 1;
 }
+
+/* Stream label over a status column's group of cards. */
+.streamLabel,
+.streamLink {
+  font-size: var(--rt-fs-sm);
+  font-weight: var(--rt-fw-bold);
+  color: var(--rt-t2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.streamLabelNone {
+  color: var(--rt-t3);
+  font-style: italic;
+}
+
+/* The same label as a link to the stream's screen: a button that reads as text. */
+.streamLink {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.streamLink:hover {
+  color: var(--rt-ink);
+}
+
+.streamLink:focus-visible {
+  outline: 2px solid var(--rt-st-ac-dot);
+  outline-offset: 2px;
+  border-radius: 3px;
+}

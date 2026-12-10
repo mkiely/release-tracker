@@ -10,7 +10,6 @@ import {
   buildItemFacet,
   catalogItemFacets,
   isAnyFacetActive,
-  memberFacet,
   pointsFacet,
   statusFacet,
   streamItemFacet,
@@ -26,9 +25,9 @@ import type { Plan, Team, WorkItem } from '../types';
  * The two flat item-list screens share one view model:
  *  - 'backlog'    — every incomplete item in the release (the team's remaining
  *                   work), whatever its build or stream. Streams mix, so the
- *                   table adds a Work Stream column and stream/build/assignee
- *                   facets; Complete is omitted from the status facet because
- *                   the list holds none by construction.
+ *                   table adds a Work Stream column and stream/build facets;
+ *                   Complete is omitted from the status facet because the list
+ *                   holds none by construction.
  *  - 'unassigned' — items on the plan not yet organized into a work stream
  *                   (workStreamId === null).
  */
@@ -87,7 +86,6 @@ function useItemListView(variant: ItemListVariant): ItemListViewProps | null {
           statusFacet(['Complete']),
           typeFacet(),
           pointsFacet(),
-          memberFacet(team),
           streamItemFacet(r.workStreams),
           buildItemFacet(),
           ...catalogItemFacets(r.catalog),

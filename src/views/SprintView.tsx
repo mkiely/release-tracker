@@ -280,19 +280,20 @@ export function SprintView({
                         style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 2px' }}>
-                          <span
-                            style={{
-                              fontSize: 'var(--rt-fs-sm)',
-                              fontWeight: 'var(--rt-fw-bold)',
-                              color: grp.wsName ? 'var(--rt-t2)' : 'var(--rt-t3)',
-                              fontStyle: grp.wsName ? undefined : 'italic',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                          >
-                            {grp.wsName ?? 'No stream'}
-                          </span>
+                          {/* "No stream" stays plain: it's this sprint's stream-less
+                              items, not the Unassigned screen's set. */}
+                          {grp.wsId !== null && grp.wsName !== null ? (
+                            <button
+                              type="button"
+                              className={sprintStyles.streamLink}
+                              title={`Open ${grp.wsName}`}
+                              onClick={() => onNavigateToStream(grp.wsId!)}
+                            >
+                              {grp.wsName}
+                            </button>
+                          ) : (
+                            <span className={`${sprintStyles.streamLabel} ${sprintStyles.streamLabelNone}`}>No stream</span>
+                          )}
                           <span className="mono" style={{ fontSize: 'var(--rt-fs-xs)', color: 'var(--rt-t3)', flex: '0 0 auto' }}>
                             {sumPoints(grp.items)} pts
                           </span>
