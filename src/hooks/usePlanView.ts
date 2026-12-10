@@ -141,7 +141,12 @@ export interface ReleaseViewProps {
   /** Release-level parallelism: streams with work collectively need more engineers
    *  than the team has. Drives the over-allocation note in the stream table. */
   overAllocated: boolean;
+  /** When the remaining calendar is overbooked: first overbooked sprint to last. */
+  overbookedRange: { fromISO: string; toISO: string } | null;
   engineersRequiredTotal: number;
+  /** Streams with work left whose target build froze (StreamForecast.missedTarget),
+   *  muted ones aside. Feeds the Analysis chip's issue tally. */
+  missedTargetCount: number;
   contributingCount: number;
   /** How many visible streams are firing the planning-runway under-planned alarm.
    *  Feeds the Metrics chip's at-a-glance status. */
@@ -418,7 +423,9 @@ export function usePlanView(): ReleaseViewProps | null {
     teamVelocity: team ? team.velocity : 0,
     velocity: velocityAttainment(r, team, items, today),
     overAllocated: contention.overAllocated,
+    overbookedRange: contention.overbooked ?? null,
     engineersRequiredTotal: contention.totalRequired,
+    missedTargetCount: [...streamRows, ...completedStreamRows].filter((row) => row.ws && !row.ws.muted && row.forecast.missedTarget).length,
     contributingCount: ctx.contributingCount,
     // Plan-wide signals read every stream, folded ones too: folding is presentation.
     runwayAlarmCount: [...streamRows, ...completedStreamRows].filter((row) => row.runway.alarm).length,

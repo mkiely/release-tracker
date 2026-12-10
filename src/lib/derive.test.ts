@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamDeadlines, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
+import { activeSprint, blockedAge, capPct, CODE_FREEZE_CHIP_ID, deliveredPts, effectiveCodeFreeze, effectiveStreamCodeFreeze, eventsIn, elapsedSprints, freezeOverrides, freezeSprintX, fullCap, groupItemsByStream, parseFreezeChipId, plannedVel, releaseCapacity, releaseLedger, remainingByFreeze, remainingSprints, reservationBalance, sprintEventChips, sprintVel, statusSegs, streamCapacityCtx, streamContention, streamDeadlines, streamFreezeSource, forwardContention, contentionInWindow, streamForecast, streamHealth, streamRunway, unpointedWarns, velocityAttainment, velocitySuggestion, type ReleaseCapacity, type StreamHealth } from './derive';
 import { addDays, buildSprints, todayISO, workdaysInRange } from './dates';
 import { buildSprintReading } from './sprintReadings';
 import { aPlan, aRoster, aSprint, aStream, aTeamOf, anEvent, anItem } from '../test/factories';
+import { assessStreams } from './streamAssessment';
 import type { Plan, Sprint, Roster, WorkItem, WorkStream } from '../types';
 
 const team = (members: number, velocity: number): Roster => aTeamOf(members, velocity);
@@ -1167,5 +1168,103 @@ describe('streamDeadlines', () => {
       { id: 'own', name: 'Own', dateISO: '2026-04-20', source: 'stream override' },
       { id: 'build', name: 'Build', dateISO: '2026-05-15', source: 'build 1.1' },
     ]);
+  });
+});
+
+describe('forwardContention', () => {
+  const sprints = [
+    aSprint({ id: 'a', startISO: '2026-04-13', endISO: '2026-04-24' }),
+    aSprint({ id: 'b', startISO: '2026-04-27', endISO: '2026-05-08' }),
+    aSprint({ id: 'c', startISO: '2026-05-11', endISO: '2026-05-22' }),
+  ];
+  const plan = { sprints };
+  const team = aTeamOf(4, 40);
+  const today = '2026-04-13';
+
+  it('holds each stream only through its own deadline', () => {
+    const fc = forwardContention(plan, [
+      { id: 'early', engineersRequired: 3, freezeISO: '2026-04-24' },
+      { id: 'late', engineersRequired: 2, freezeISO: '2026-05-22' },
+    ], 4, today);
+    expect(fc.perSprint.map((s) => s.contention.totalRequired)).toEqual([5, 2, 2]);
+    expect(fc.perSprint.map((s) => s.streamIds)).toEqual([['early', 'late'], ['late'], ['late']]);
+    expect(fc.overbookedSprints).toBe(1);
+    expect(fc.plan).toMatchObject({ totalRequired: 5, overAllocated: true, scale: 0.8, overbooked: { fromISO: '2026-04-13', toISO: '2026-04-24' } });
+
+    // The early stream works only in the overbooked sprint; the late one is short
+    // there and fully staffed for the two after it.
+    expect(contentionInWindow(fc, team, '2026-04-24', 4).scale).toBeCloseTo(0.8);
+    const late = contentionInWindow(fc, team, '2026-05-22', 4);
+    expect(late.scale).toBeCloseTo((0.8 + 1 + 1) / 3);
+    expect(late.totalRequired).toBe(5);
+  });
+
+  it('reduces to the flat reading when every deadline is the same', () => {
+    const demands = [
+      { id: 'x', engineersRequired: 3, freezeISO: '2026-05-22' },
+      { id: 'y', engineersRequired: 3, freezeISO: '2026-05-22' },
+    ];
+    const flat = streamContention([3, 3], 4);
+    const fc = forwardContention(plan, demands, 4, today);
+    expect(contentionInWindow(fc, team, '2026-05-22', 4)).toMatchObject({ totalRequired: 6, overAllocated: true });
+    expect(contentionInWindow(fc, team, '2026-05-22', 4).scale).toBeCloseTo(flat.scale);
+    expect(fc.plan.scale).toBeCloseTo(flat.scale);
+  });
+
+  it('weights a sprint the freeze falls inside by the part before it', () => {
+    // Freeze on Wednesday of sprint b: b counts for 3 of its 10 workdays.
+    const fc = forwardContention(plan, [
+      { id: 'x', engineersRequired: 8, freezeISO: '2026-04-24' },
+      { id: 'y', engineersRequired: 2, freezeISO: '2026-05-22' },
+    ], 4, today);
+    const w = contentionInWindow(fc, team, '2026-04-29', 4);
+    expect(w.scale).toBeCloseTo((10 * 0.4 + 3 * 1) / 13);
+  });
+
+  it('skips ended sprints, and a window with none left is uncontended', () => {
+    const fc = forwardContention(plan, [{ id: 'x', engineersRequired: 9, freezeISO: '2026-04-24' }], 4, '2026-05-01');
+    expect(fc.perSprint.map((s) => s.sprint.id)).toEqual(['b', 'c']);
+    expect(fc.plan.overAllocated).toBe(false);
+    expect(contentionInWindow(fc, team, '2026-04-24', 4)).toMatchObject({ overAllocated: false, scale: 1 });
+  });
+
+  it('reads the sprints a non-competing stream would work in', () => {
+    const fc = forwardContention(plan, [{ id: 'x', engineersRequired: 8, freezeISO: '2026-05-22' }], 4, today);
+    // A muted stream, say: not a demand, but it works in sprints where the team is at half.
+    expect(contentionInWindow(fc, team, '2026-05-22', 4).scale).toBeCloseTo(0.5);
+  });
+});
+
+describe('assessStreams with staggered deadlines', () => {
+  it('stops charging a stream against sprints after its deadline', () => {
+    const plan = aPlan({
+      sprints: [
+        aSprint({ id: 'a', startISO: '2026-04-13', endISO: '2026-04-24' }),
+        aSprint({ id: 'b', startISO: '2026-04-27', endISO: '2026-05-08' }),
+      ],
+      workStreams: [
+        aStream({ id: 'early', engineersRequired: 3, codeFreezeISO: '2026-04-24' }),
+        aStream({ id: 'late', engineersRequired: 2 }),
+      ],
+    });
+    const items = [
+      anItem({ id: 'i1', workStreamId: 'early', sprintId: 'a', points: 5 }),
+      anItem({ id: 'i2', workStreamId: 'late', sprintId: 'b', points: 5 }),
+    ];
+    const a = assessStreams(plan, aTeamOf(4, 40), items, { today: '2026-04-13' });
+    expect(a.contention).toMatchObject({ totalRequired: 5, overAllocated: true });
+    expect(a.forward.overbookedSprints).toBe(1);
+    expect(a.byId.get('early')!.contention.scale).toBeCloseTo(0.8);
+    expect(a.byId.get('late')!.contention.scale).toBeCloseTo(0.9);
+    expect(a.byId.get('late')!.forecast.summary).toContain('team overbooked Apr 13 – Apr 24 (5 req / 4 avail)');
+  });
+});
+
+describe('a missed target with no next build', () => {
+  it('falls to the plan freeze and says why', () => {
+    const plan = aPlan({ codeFreezeISO: '2026-05-01', workStreams: [aStream({ id: 'w', targetBuild: '9.0' })], buildDeadlines: { w: { dateISO: null, build: null, missed: '9.0' } } });
+    expect(effectiveStreamCodeFreeze(plan, plan.workStreams[0])).toBe('2026-05-01');
+    expect(streamFreezeSource(plan, plan.workStreams[0])).toBe('missed 9.0, no next build');
+    expect(streamDeadlines(plan)).toEqual([]);
   });
 });

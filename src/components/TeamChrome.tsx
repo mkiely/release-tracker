@@ -47,6 +47,7 @@ type TeamChromeProps = Pick<
   | 'onOpenTimeline'
   | 'velocity'
   | 'overAllocated'
+  | 'missedTargetCount'
   | 'runwayAlarmCount'
   | 'reservationRebalance'
   | 'streamFacetGroups'
@@ -85,6 +86,7 @@ export function TeamChrome({
   onOpenTimeline,
   velocity,
   overAllocated,
+  missedTargetCount,
   runwayAlarmCount,
   reservationRebalance,
   streamFacetGroups,
@@ -120,6 +122,7 @@ export function TeamChrome({
   // sections, tint red when any fire, and default the modal to the worst section.
   const metricsIssues: string[] = [];
   if (overAllocated) metricsIssues.push('Team overbooked');
+  if (missedTargetCount > 0) metricsIssues.push(`${missedTargetCount} stream${missedTargetCount === 1 ? '' : 's'} missed target build`);
   if (velocity.verdict === 'under') metricsIssues.push(`Velocity ${velocity.attainmentPct}%`);
   if (runwayAlarmCount > 0) metricsIssues.push(`${runwayAlarmCount} stream${runwayAlarmCount === 1 ? '' : 's'} under-planned`);
   const metricsBad = metricsIssues.length > 0;

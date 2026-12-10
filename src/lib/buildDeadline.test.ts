@@ -48,7 +48,8 @@ describe('buildDeadline', () => {
 
   it('never tracks into another line, and skips retired and undated builds in its own', () => {
     const cat = [b('264.2', '2026-11-29'), b('264.3', '2026-12-13', true), b('264.9', null), b('265', '2027-01-24')];
-    expect(buildDeadline('264.2', cat, TODAY)).toBeNull();
+    // Missed, and nothing left to track in its line: the miss is kept, the date isn't.
+    expect(buildDeadline('264.2', cat, TODAY)).toEqual({ dateISO: null, build: null, missed: '264.2' });
   });
 
   it('groups by the label prefix, so named lines work too', () => {

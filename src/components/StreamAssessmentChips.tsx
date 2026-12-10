@@ -61,6 +61,21 @@ export function StreamAssessmentChips({
       <button type="button" className={styles.chipBtn} onClick={(e) => { e.stopPropagation(); onOpenDelivery(); }} title={forecast.summary}>
         <VerdictBadge verdict={forecast.verdict} />
       </button>
+      {/* Beside the verdict, not instead of it: the verdict measures the build now
+          being tracked, so "Missed 264.2 · On track" is a slip that is now safe. */}
+      {forecast.missedTarget && (
+        <span
+          className={styles.postFreeze}
+          style={{ color: warningVars().text, borderColor: warningVars().soft, background: warningVars().soft }}
+          title={
+            forecast.missedTarget.tracking
+              ? `Target build ${forecast.missedTarget.missed} froze with work still open. This stream now forecasts against ${forecast.missedTarget.tracking}.`
+              : `Target build ${forecast.missedTarget.missed} froze with work still open, and its line has no later build. This stream forecasts against the plan's freeze until it gets a new target.`
+          }
+        >
+          Missed {forecast.missedTarget.missed}
+        </span>
+      )}
       {planning && !sameStory && (
         <button
           type="button"

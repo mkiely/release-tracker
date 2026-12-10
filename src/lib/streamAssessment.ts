@@ -19,7 +19,9 @@
 import type { PlanningState, Plan, Sprint, Roster, WorkItem, WorkStream } from '../types';
 import { todayISO } from './dates';
 import {
+  contentionInWindow,
   effectiveStreamCodeFreeze,
+  forwardContention,
   releaseCapacity,
   releaseLedger,
   remainingByFreeze,
@@ -29,6 +31,7 @@ import {
   streamHealth,
   streamRunway,
   sumPoints,
+  type ForwardContention,
   type ReleaseCapacity,
   type ReleaseLedger,
   type StreamContention,
@@ -53,6 +56,9 @@ export interface StreamAssessment {
   runway: StreamRunway;
   /** This stream's capacity window — its own freeze override, or the release's. */
   ctx: ReleaseCapacity;
+  /** The contention over the sprints this stream works in (contentionInWindow) —
+   *  what its forecast and runway were scaled by. */
+  contention: StreamContention;
   /** Remaining points landing on/before this stream's effective freeze. */
   preFreezePts: number;
   /** Remaining points parked in sprints starting after it — the work neither verdict
@@ -63,8 +69,11 @@ export interface StreamAssessment {
 export interface ReleaseAssessment {
   /** Release-level remaining capacity (no per-stream freeze override applied). */
   ctx: ReleaseCapacity;
-  /** Release-level parallelism check, shared by every stream's forecast and runway. */
+  /** Plan-level parallelism: over-allocated when any remaining sprint is, with the
+   *  peak sprint's figures. Each stream's own reading is `StreamAssessment.contention`. */
   contention: StreamContention;
+  /** The per-sprint readings behind it. */
+  forward: ForwardContention;
   /** One entry per work stream, release order, plus the Unassigned bucket last when
    *  the caller supplied one. */
   streams: StreamAssessment[];
@@ -106,12 +115,16 @@ export function assessStreams(
   // Only streams that still have work compete for engineers — a finished stream's
   // reservation isn't taken from anyone, and neither is a muted one's: muted means
   // the stream is not this team's work, so nobody is held by it (see WorkStream.muted).
-  const contention = streamContention(
+  // Each holds its engineers only up to its own deadline (forwardContention).
+  const forward = forwardContention(
+    release,
     withHealth
       .filter((s) => s.ws?.engineersRequired != null && !s.ws.muted && s.health.remainingPts > 0)
-      .map((s) => s.ws!.engineersRequired!),
+      .map((s) => ({ id: s.ws!.id, engineersRequired: s.ws!.engineersRequired!, freezeISO: effectiveStreamCodeFreeze(release, s.ws) })),
     ctx.contributingCount,
+    today,
   );
+  const contention = forward.plan;
 
   // "Beyond next" = sprints two or more past the current one. An item created there is
   // evidence of planning further than a sprint ahead; the runway alarm fires when a
@@ -131,17 +144,22 @@ export function assessStreams(
     // Most streams inherit the release freeze and reuse `ctx`; only a stream with its
     // own override gets its own window.
     const streamCtx = streamCapacityCtx(release, team, ws, ctx, today);
-    const { preFreezePts, postFreezePts } = remainingByFreeze(streamItems, release.sprints, effectiveStreamCodeFreeze(release, ws));
+    const freezeISO = effectiveStreamCodeFreeze(release, ws);
+    const { preFreezePts, postFreezePts } = remainingByFreeze(streamItems, release.sprints, freezeISO);
+    // The sprints this stream works in, not the plan's peak: forecast and runway
+    // both read it, so they still share one capacity baseline.
+    const streamCont = contentionInWindow(forward, team, freezeISO, ctx.contributingCount);
     return {
       ws,
       items: streamItems,
       muted: !!ws?.muted,
       health,
       ctx: streamCtx,
+      contention: streamCont,
       preFreezePts,
       postFreezePts,
-      forecast: withMissedTarget(streamForecast(health, engineersRequired, streamCtx, contention, preFreezePts), health, release, ws),
-      runway: streamRunway(health, engineersRequired, streamCtx, contention, {
+      forecast: withMissedTarget(streamForecast(health, engineersRequired, streamCtx, streamCont, preFreezePts), health, release, ws),
+      runway: streamRunway(health, engineersRequired, streamCtx, streamCont, {
         itemsBeyondNext: itemsBeyondNext(streamItems),
         planningState,
         remainingPreFreezePts: preFreezePts,
@@ -149,21 +167,23 @@ export function assessStreams(
     };
   });
 
-  return { ctx, contention, streams, byId: new Map(streams.map((s) => [s.ws ? s.ws.id : null, s])) };
+  return { ctx, contention, forward, streams, byId: new Map(streams.map((s) => [s.ws ? s.ws.id : null, s])) };
 }
 
-/** Lead a live forecast's why-line with a missed target build, so a stream now
- *  forecast against the next build says why its deadline moved. Only while there is
- *  work left — a finished stream's miss is history, not a reason. The verdict
- *  itself is unchanged here; how a miss should weigh on it is Phase 4's question
- *  (docs/team-timeline.md). */
+/** Mark a live forecast whose target build froze: `missedTarget` for the chip, and
+ *  the why-line led with it, so a stream now forecast against the next build says
+ *  why its deadline moved. Only while there is work left — a finished stream's miss
+ *  is history, not a reason. The verdict is untouched: it already measures the
+ *  build being tracked, and a slip that is now safe should still read safe
+ *  (docs/team-timeline.md, Phase 4). */
 function withMissedTarget(forecast: StreamForecast, health: StreamHealth, release: Plan, ws: WorkStream | null): StreamForecast {
   const bd = ws && ws.codeFreezeISO == null ? release.buildDeadlines?.[ws.id] : undefined;
   // "Work left" is read off the items, not the verdict: an unconfigured stream whose
   // every item is done has no verdict of 'complete' to say so.
   const workLeft = health.remainingPts > 0 || health.unpointedCount > 0;
-  if (!bd?.missed || !workLeft) return forecast;
-  return { ...forecast, summary: `Missed ${bd.missed}, tracking ${bd.build} \xb7 ${forecast.summary}` };
+  if (!bd?.missed || !workLeft) return { ...forecast, missedTarget: null };
+  const lead = bd.build ? `Missed ${bd.missed}, tracking ${bd.build}` : `Missed ${bd.missed}, no next build`;
+  return { ...forecast, missedTarget: { missed: bd.missed, tracking: bd.build }, summary: `${lead} \xb7 ${forecast.summary}` };
 }
 
 // ── Whole-release assessment (retrospective) ────────────────────────────────

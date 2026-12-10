@@ -73,3 +73,30 @@ describe('portfolio', () => {
     expect(portfolio(state(), '2026-05-01', 'tB').map((g) => g.teamName)).toEqual(['Beta']);
   });
 });
+
+describe('releaseDigest — missed target', () => {
+  it('flags a plan with an open stream past its target build, but not a muted one', () => {
+    const missed = { dateISO: '2026-05-10', build: '264.3', missed: '264.2' };
+    const plan = (muted: boolean) =>
+      aPlan({ workStreams: [aStream({ id: 'ws1', targetBuild: '264.2', muted })], buildDeadlines: { ws1: missed } });
+    const items = [anItem({ workStreamId: 'ws1', sprintId: 'sp1', points: 3 })];
+    expect(releaseDigest(plan(false), aTeamOf(3, 30), items, '2026-04-20').attention).toContain('missed-target');
+    expect(releaseDigest(plan(true), aTeamOf(3, 30), items, '2026-04-20').attention).not.toContain('missed-target');
+  });
+});
+
+describe('portfolio — build deadlines', () => {
+  it('resolves each plan against the build catalog, as the plan screens do', () => {
+    const team = aTeam({ workStreams: [aStream({ id: 'ws1', targetBuild: '264.2' })] });
+    const state = aState({
+      teams: [team],
+      items: [anItem({ teamId: team.id, workStreamId: 'ws1', sprintId: 'sp1', points: 3 })],
+      builds: [
+        { externalId: null, label: '264.2', freezeISO: '2026-04-15', retired: false },
+        { externalId: null, label: '264.3', freezeISO: '2026-05-08', retired: false },
+      ],
+    });
+    const [group] = portfolio(state, '2026-04-20');
+    expect(group.releases[0].attention).toContain('missed-target');
+  });
+});
