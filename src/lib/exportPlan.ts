@@ -1,4 +1,4 @@
-// Release → tab-delimited (TSV) export for pasting into Google Sheets.
+// A team's plan → tab-delimited (TSV) export for pasting into Google Sheets.
 //
 // Layout: per-work-stream sections. Each section opens with a single header row
 // whose first cell is a multi-line block containing the stream name and all
@@ -39,22 +39,22 @@ const quoteField = (s: string): string =>
 const serializeRow = (row: string[]): string => row.map(quoteField).join(TAB);
 
 /**
- * Build a TSV string for a release. Returns '' if the release is not found.
+ * Build a TSV string for a team's plan. Returns '' if the team has no plan.
  *
- * `visibleStreamIds` mirrors the release view's active stream facets (build +
+ * `visibleStreamIds` mirrors the plan screen's active stream facets (build +
  * connector-declared): streams outside the set are dropped from the per-stream
  * sections, matching what's on screen when facets are active. Null/undefined =
- * all streams. The release-wide summary rows (dates, capacity, planned) stay
+ * all streams. The plan-wide summary rows (dates, capacity, planned) stay
  * unfiltered, same as the app — and so do the forecast/runway verdicts, which are
  * assessed against every stream: contention is a fact about the whole team, so a
  * scoped export must not report a stream as less contended than it really is.
  */
-export function releaseToTSV(
+export function planToTSV(
   state: AppState,
-  releaseId: string,
+  teamId: string,
   visibleStreamIds?: ReadonlySet<string> | null,
 ): string {
-  const release = planById(state, releaseId);
+  const release = planById(state, teamId);
   if (!release) return '';
 
   const team = state.teams.find((t) => t.id === release.id);
@@ -71,7 +71,7 @@ export function releaseToTSV(
   // exception, and assessStreams drops them itself — they're not scoped out, they're
   // not this team's work at all. See WorkStream.muted.)
   const today = todayISO();
-  const releaseItems = state.items.filter((i) => i.teamId === releaseId);
+  const releaseItems = state.items.filter((i) => i.teamId === teamId);
   const unassignedItems = releaseItems.filter((i) => i.workStreamId === null);
   const assessment = assessStreams(release, team, releaseItems, { today, unassignedItems });
   const { ctx, contention } = assessment;
@@ -149,7 +149,7 @@ export function releaseToTSV(
     // Collect items grouped by sprint.
     const bySprint = new Map<string, WorkItem[]>(sprints.map((s) => [s.id, []]));
     for (const it of state.items) {
-      if (it.teamId !== releaseId || it.workStreamId !== matchId) continue;
+      if (it.teamId !== teamId || it.workStreamId !== matchId) continue;
       if (it.sprintId !== null) bySprint.get(it.sprintId)?.push(it);
     }
     for (const arr of bySprint.values()) {

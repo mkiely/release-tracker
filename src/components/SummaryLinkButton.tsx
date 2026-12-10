@@ -1,15 +1,16 @@
-// The "copy summary link" action for a release. Unlike the connector share link
-// (useShareReleaseLink), this works for EVERY release — the snapshot is a
-// self-contained, frozen analysis with no connector dependency.
+// The "copy summary link" action for a team's plan. Unlike the connector share link
+// (useSharePlanLink), this works for EVERY plan — the summary is a self-contained,
+// frozen analysis with no connector dependency.
 
 import type { Plan } from '../types';
-import { buildSnapshotUrl } from '../lib/releaseSnapshot';
+import { buildSnapshotUrl } from '../lib/planSnapshot';
 import { buildPortfolio, buildPortfolioUrl } from '../lib/portfolioSnapshot';
-import type { PortfolioTeam } from '../lib/portfolio';
+import type { PlanDigest } from '../lib/portfolio';
 import { copyTextLazy } from '../lib/copyLink';
 import { connectorLabel } from '../sync/client';
 import { selTeam, useStore } from '../store/store';
 import { useApp } from '../app-context';
+import { HistoryWindowStore } from '../store/historyWindow';
 
 /**
  * Runtime config the host may inject into the served page, so a single prebuilt,
@@ -62,7 +63,13 @@ export function useSummaryLink(release: Plan, visibleStreamIds?: ReadonlySet<str
     // that before touching the clipboard spends the click's user activation, which is
     // what made this action report success over an untouched clipboard. copyTextLazy
     // issues the write now and lets the browser wait on the payload. See copyLink.ts.
-    const built = buildSnapshotUrl(release, team, items, summaryBase(), { connectorLabel: label, visibleStreamIds });
+    // The summary covers the work in flight; past the link cap, the plan screen's
+    // window — read at click time, since a preference needn't re-render this hook.
+    const built = buildSnapshotUrl(release, team, items, summaryBase(), {
+      connectorLabel: label,
+      visibleStreamIds,
+      keepEnded: HistoryWindowStore.get(),
+    });
     // Both outcomes copy something, so the clipboard write doesn't need the verdict
     // first — only the toast does.
     const copied = await copyTextLazy(built.then((r) => (r.ok ? r.url : r.encoded)));
@@ -105,10 +112,10 @@ export function useSummaryLink(release: Plan, visibleStreamIds?: ReadonlySet<str
  * useSummaryLink — the write is issued inside the click's activation — and the same
  * rule that a failure is said out loud.
  */
-export function usePortfolioLink(groups: PortfolioTeam[], teamId: string | null, title: string): () => void {
+export function usePortfolioLink(plans: PlanDigest[], teamId: string | null, title: string): () => void {
   const { notify } = useApp();
   return async () => {
-    const built = buildPortfolioUrl(buildPortfolio(groups, { teamId, title }), summaryBase());
+    const built = buildPortfolioUrl(buildPortfolio(plans, { teamId, title }), summaryBase());
     const copied = await copyTextLazy(built.then((r) => (r.ok ? r.url : r.encoded)));
     let result: Awaited<typeof built>;
     try {
@@ -130,7 +137,7 @@ export function usePortfolioLink(groups: PortfolioTeam[], teamId: string | null,
       notify('Couldn’t write to the clipboard — check the browser’s clipboard permission for this site.');
       return;
     }
-    const n = groups.reduce((a, g) => a + g.releases.length, 0);
-    notify(`Portfolio summary link copied — ${n} release${n === 1 ? '' : 's'}, figures only, no work-item detail`);
+    const n = plans.length;
+    notify(`Portfolio summary link copied — ${n} team${n === 1 ? '' : 's'}, figures only, no work-item detail`);
   };
 }

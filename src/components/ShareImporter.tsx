@@ -1,6 +1,7 @@
-// Detects a `#share=` link on app load and offers to import the release it
-// encodes. On confirm, recreates the connector release (config + events + days
-// off) and navigates to it; the user then syncs to fetch work items/streams.
+// Detects a `#share=` link on app load and offers to import the team it encodes.
+// On confirm, recreates the connected team (config + events + days off) and
+// navigates to it; the user then syncs to fetch work items/streams. A link for a
+// team the user already has opens that team instead (findSharedTeam).
 //
 // Rendered once inside AppProvider. The `#share=` value is always stripped from
 // the URL after handling so a reload doesn't re-prompt or re-import.
@@ -8,9 +9,9 @@
 import { planPath } from '../lib/routes';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getActions } from '../store/store';
+import { getActions, getState } from '../store/store';
 import { useApp } from '../app-context';
-import { SHARE_PARAM, decodeSharePayload } from '../lib/shareRelease';
+import { SHARE_PARAM, decodeSharePayload, findSharedTeam } from '../lib/sharePlan';
 
 /** Remove the `#share=` value from the address bar without a navigation. Other
  *  hash params are preserved; an emptied hash is dropped entirely rather than
@@ -46,13 +47,22 @@ export function ShareImporter() {
         return;
       }
 
+      // Already here: open it. Importing a second copy would split one team's
+      // planning across two plans that each sync the same work.
+      const existing = findSharedTeam(getState().teams, payload);
+      if (existing) {
+        navigate(planPath(existing.id));
+        notify(`You already have ${existing.name} — opened it rather than importing a copy`);
+        return;
+      }
+
       openModal({
         type: 'loadShare',
         payload,
         onConfirm: () => {
-          const r = getActions().importSharedRelease(payload);
+          const r = getActions().importSharedTeam(payload);
           navigate(planPath(r.id));
-          notify('Release loaded — click Sync to fetch its data');
+          notify('Team loaded — click Sync to fetch its data');
         },
       });
     })();

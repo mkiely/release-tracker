@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { SnapshotPayload } from '../lib/releaseSnapshot';
+import type { SnapshotPayload } from '../lib/planSnapshot';
 import { LIBRARY_KEY, PORTFOLIO_LIBRARY_KEY, forgetPortfolio, forgetSummary, getSummary, listPortfolios, listSummaries, rememberPortfolio, rememberSummary } from './library';
 import type { PortfolioPayload } from '../lib/portfolioSnapshot';
 
@@ -88,7 +88,7 @@ describe('summary library', () => {
 
 describe('portfolio library', () => {
   beforeEach(() => localStorage.clear());
-  const port = (id: string, generatedAtISO: string): PortfolioPayload => ({ v: 1, portfolioId: id, generatedAtISO, title: id, teams: [] });
+  const port = (id: string, generatedAtISO: string): PortfolioPayload => ({ v: 2, portfolioId: id, generatedAtISO, title: id, plans: [] });
 
   it('keeps portfolios apart from summaries, newest copy winning', () => {
     rememberPortfolio(port('portfolio:all', '2026-11-01T00:00:00.000Z'));
@@ -99,5 +99,15 @@ describe('portfolio library', () => {
     expect(localStorage.getItem(PORTFOLIO_LIBRARY_KEY)).not.toBeNull();
     forgetPortfolio('portfolio:all');
     expect(listPortfolios()).toEqual([]);
+  });
+});
+
+describe('portfolio library — v1 entries', () => {
+  beforeEach(() => localStorage.clear());
+  it('leaves out a remembered v1 portfolio, which today\'s table cannot draw', () => {
+    const v1 = { v: 1, portfolioId: 'portfolio:old', generatedAtISO: '2026-11-01T00:00:00.000Z', title: 'old', teams: [] };
+    rememberPortfolio(v1 as unknown as PortfolioPayload);
+    rememberPortfolio({ v: 2, portfolioId: 'portfolio:all', generatedAtISO: '2026-12-01T00:00:00.000Z', title: 'all', plans: [] });
+    expect(listPortfolios().map((p) => p.portfolioId)).toEqual(['portfolio:all']);
   });
 });

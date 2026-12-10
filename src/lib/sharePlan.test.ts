@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aConnectorPlan, aMember, aSprint, aStream, aTeam, anEvent } from '../test/factories';
+import { encodeJson } from './urlCodec';
 import type { Plan, Team } from '../types';
 import {
   SHARE_PARAM,
@@ -7,10 +8,13 @@ import {
   buildShareUrl,
   decodeSharePayload,
   encodeSharePayload,
-} from './shareRelease';
+  findSharedTeam,
+} from './sharePlan';
+
+const NOW = '2026-04-20'; // inside Sprint 1
 import { MAX_URL_LENGTH } from './urlCodec';
 
-const connectorRelease = (overrides: Partial<Plan> = {}): Plan =>
+const connectorPlan = (overrides: Partial<Plan> = {}): Plan =>
   aConnectorPlan({
     id: 'rel',
     name: 'Atlas 4.0',
@@ -43,25 +47,28 @@ const team = (overrides: Partial<Team> = {}): Team =>
     ...overrides,
   });
 
+/** The plan with the team's roster: a plan is its team, members and all. */
+const withRoster = (overrides: Partial<Plan> = {}) => connectorPlan({ members: team().members, externalId: 'ACME-TEAM', ...overrides });
+
 describe('buildSharePayload', () => {
   it('returns null for a Local (non-connector) release', () => {
-    expect(buildSharePayload(connectorRelease({ connector: null }))).toBeNull();
+    expect(buildSharePayload(connectorPlan({ connector: null }), NOW)).toBeNull();
   });
 
   it('carries each synced member\'s nonContributing flag, skipping members without an externalId', () => {
-    const payload = buildSharePayload(connectorRelease(), team())!;
+    const payload = buildSharePayload(withRoster(), NOW)!;
     expect(payload.members).toEqual([
       { externalId: 'USR-ADA', nonContributing: false },
       { externalId: 'USR-PETE', nonContributing: true },
     ]);
   });
 
-  it('emits an empty members list when no team is passed', () => {
-    expect(buildSharePayload(connectorRelease())!.members).toEqual([]);
+  it('emits an empty members list for a team with no synced members', () => {
+    expect(buildSharePayload(connectorPlan(), NOW)!.members).toEqual([]);
   });
 
   it('captures config + events + sprints (with days off) + stream local metadata, but not items', () => {
-    const payload = buildSharePayload(connectorRelease())!;
+    const payload = buildSharePayload(connectorPlan(), NOW)!;
     expect(payload.connector).toEqual({ type: 'acme', config: { project: 'ATL', board: '42' } });
     expect(payload.events).toHaveLength(2);
     expect(payload.sprints.map((s) => s.daysOff)).toEqual([3, 0]);
@@ -78,12 +85,13 @@ describe('buildSharePayload', () => {
 
   it('omits streams without a declared engineersRequired (nothing to reattach)', () => {
     const payload = buildSharePayload(
-      connectorRelease({
+      connectorPlan({
         workStreams: [
           aStream({ id: 'ws1', name: 'Payments', externalId: 'EPIC-1', engineersRequired: 2 }),
           aStream({ id: 'ws2', name: 'Search', externalId: 'EPIC-2' }),
         ],
       }),
+      NOW,
     )!;
     expect(payload.workStreams).toEqual([{ externalId: 'EPIC-1', engineersRequired: 2, muted: false }]);
   });
@@ -91,13 +99,13 @@ describe('buildSharePayload', () => {
 
 describe('encode/decode round-trip', () => {
   it('decodes back to an equivalent payload', async () => {
-    const payload = buildSharePayload(connectorRelease())!;
+    const payload = buildSharePayload(connectorPlan(), NOW)!;
     const decoded = await decodeSharePayload(await encodeSharePayload(payload));
     expect(decoded).toEqual(payload);
   });
 
   it('preserves member overrides through a round-trip', async () => {
-    const payload = buildSharePayload(connectorRelease(), team())!;
+    const payload = buildSharePayload(withRoster(), NOW)!;
     const decoded = await decodeSharePayload(await encodeSharePayload(payload));
     expect(decoded?.members).toEqual([
       { externalId: 'USR-ADA', nonContributing: false },
@@ -120,7 +128,7 @@ describe('encode/decode round-trip', () => {
 
 describe('buildShareUrl', () => {
   it('produces a #share= URL under the safe length for a normal release', async () => {
-    const result = await buildShareUrl(connectorRelease(), 'https://app.example.com');
+    const result = await buildShareUrl(connectorPlan(), 'https://app.example.com', NOW);
     expect(result.ok).toBe(true);
     if (result.ok) {
       // The payload rides in the fragment, never a query param: it carries connector
@@ -132,7 +140,7 @@ describe('buildShareUrl', () => {
   });
 
   it('reports not-connector for a Local release', async () => {
-    const result = await buildShareUrl(connectorRelease({ connector: null }), 'https://app.example.com');
+    const result = await buildShareUrl(connectorPlan({ connector: null }), 'https://app.example.com', NOW);
     expect(result).toEqual({ ok: false, reason: 'not-connector' });
   });
 
@@ -146,11 +154,43 @@ describe('buildShareUrl', () => {
       dateISO: `2026-05-${String((i % 28) + 1).padStart(2, '0')}`,
       externalId: `EXT-${((i * 40503) % 2 ** 16).toString(36)}-${i}`,
     }));
-    const result = await buildShareUrl(connectorRelease({ events: many }), 'https://app.example.com');
+    const result = await buildShareUrl(connectorPlan({ events: many }), 'https://app.example.com', NOW);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe('too-long');
       expect(result.length).toBeGreaterThan(MAX_URL_LENGTH);
     }
+  });
+});
+
+describe('a team share (v4)', () => {
+  it("carries the team's external id, and only what is still ahead", () => {
+    // Today is in Sprint 2: Sprint 1 and the event dated in it stay behind.
+    const payload = buildSharePayload(withRoster(), '2026-04-28')!;
+    expect(payload.externalId).toBe('ACME-TEAM');
+    expect(payload.sprints.map((s) => s.externalId)).toEqual(['JIRA-S2']);
+    expect(payload.events.map((e) => e.label)).toEqual(['Code freeze', 'GA']);
+    expect(buildSharePayload(withRoster(), '2026-05-12')!.events.map((e) => e.label)).toEqual(['GA']);
+    expect('startISO' in payload).toBe(false);
+  });
+
+  it('still opens a v3 link, which carried a start date and no team id', async () => {
+    const v3 = await encodeJson({ v: 3, name: 'Atlas 4.0', startISO: '2026-04-13', connector: { type: 'acme', config: {} }, events: [], sprints: [] });
+    const decoded = await decodeSharePayload(v3);
+    expect(decoded?.name).toBe('Atlas 4.0');
+    expect(decoded?.externalId).toBeUndefined();
+  });
+});
+
+describe('findSharedTeam', () => {
+  const payload = buildSharePayload(withRoster(), NOW)!;
+  it('finds a team the recipient already has: same connector and external id', () => {
+    const mine = { id: 't1', externalId: 'ACME-TEAM', connector: { type: 'acme', config: {} } };
+    expect(findSharedTeam([mine], payload)).toBe(mine);
+  });
+  it('matches nothing on another connector, an unsynced team, or a link without a team id', () => {
+    expect(findSharedTeam([{ externalId: 'ACME-TEAM', connector: { type: 'other', config: {} } }], payload)).toBeNull();
+    expect(findSharedTeam([{ externalId: null, connector: { type: 'acme', config: {} } }], payload)).toBeNull();
+    expect(findSharedTeam([{ externalId: 'ACME-TEAM', connector: { type: 'acme', config: {} } }], { ...payload, externalId: undefined })).toBeNull();
   });
 });

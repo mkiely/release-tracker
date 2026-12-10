@@ -157,6 +157,24 @@ describe('connectTeam', () => {
   });
 });
 
+describe('importSharedTeam', () => {
+  it("creates a connected team carrying the link's team id, so a second copy of the link finds it", () => {
+    const r = A().importSharedTeam({
+      v: 4,
+      name: 'Atlas',
+      externalId: 'ACME-TEAM',
+      connector: { type: 'acme', config: {} },
+      events: [],
+      sprints: [{ name: 'Sprint 2', startISO: '2026-04-27', endISO: '2026-05-10', daysOff: 2, externalId: 'S2' }],
+      workStreams: [{ externalId: 'EPIC-1', engineersRequired: 2 }],
+    });
+    const team = getState().teams.find((t) => t.id === r.id)!;
+    expect(team).toMatchObject({ name: 'Atlas', externalId: 'ACME-TEAM', connector: { type: 'acme', config: {} } });
+    expect(team.sprints.map((sp) => [sp.externalId, sp.daysOff])).toEqual([['S2', 2]]);
+    expect(team.workStreams.map((ws) => [ws.externalId, ws.engineersRequired])).toEqual([['EPIC-1', 2]]);
+  });
+});
+
 describe('deleteRelease', () => {
   it("clears the team's plan and items and keeps the team and its roster", () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: ['Ada'] });

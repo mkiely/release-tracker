@@ -3,14 +3,14 @@ import type { ExportScope } from '../store/exportScope';
 import { scopeOptionLabel, scopeStreamCount } from '../lib/exportScope';
 import { Icon } from './Icon';
 import { Menu, type MenuAction } from './Menu';
-import { useShareReleaseLink } from './ShareButton';
+import { useSharePlanLink } from './ShareButton';
 import { useSummaryLink } from './SummaryLinkButton';
 
 /** The scopes offered, in menu order. */
 const SCOPES: ExportScope[] = ['all', 'filters'];
 
 /**
- * The "get data out" group in the release-view header: the connector share link,
+ * The "get data out" group in the plan screen's header: the connector share link,
  * the executive summary link and the TSV export, behind one `Share` trigger.
  *
  * The menu also owns the **data scope** — which work streams leave the app. That
@@ -19,7 +19,7 @@ const SCOPES: ExportScope[] = ['all', 'filters'];
  * depending on the By sprint / By stream toggle. It's now an explicit choice,
  * shown with live stream counts so the consequence is visible before the click.
  *
- * `Copy share link` sits ABOVE the scope section: it carries release configuration
+ * `Copy share link` sits ABOVE the scope section: it carries the team's configuration
  * and metadata, never work items, so it isn't governed by the choice and mustn't
  * look as though it is.
  */
@@ -45,7 +45,7 @@ export function ShareMenu({
   /** Streams the current scope selects — what the summary link should carry. */
   exportStreamIds?: ReadonlySet<string> | undefined;
 }) {
-  const onShare = useShareReleaseLink(release);
+  const onShare = useSharePlanLink(release);
   const onSummary = useSummaryLink(release, exportStreamIds);
 
   const scopeActions: MenuAction[] = SCOPES.map((s) => ({
@@ -72,7 +72,7 @@ export function ShareMenu({
           icon: Icon.link,
           onSelect: onShare ?? (() => {}),
           visible: !!onShare,
-          title: 'Copy a link to this release’s configuration and metadata — no work items, so the scope below doesn’t apply',
+          title: 'Copy a link to this team’s configuration and metadata — no work items, so the scope below doesn’t apply',
         },
         ...scopeActions,
         {
@@ -89,7 +89,7 @@ export function ShareMenu({
           label: 'Export TSV',
           icon: Icon.copy,
           onSelect: onExport,
-          title: 'Copy this release’s work items as tab-separated values',
+          title: 'Copy this plan’s work items as tab-separated values',
         },
       ]}
     />

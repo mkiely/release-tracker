@@ -348,22 +348,24 @@ function ReleaseSection({ r, team, items }: SectionProps) {
       <div className={modalStyles.lede}>
         {ledger.contributingCount === 0 ? (
           <>This team has no members yet, so there is no headcount to measure its streams against.</>
+        ) : retro.peakSprint === null ? (
+          <>No sprint on this plan has a work stream holding work yet.</>
         ) : isOver ? (
           <>
-            Across the whole release, the streams that carried work reserved{' '}
+            At its busiest ({retro.peakSprint.name}), the streams holding work reserved{' '}
             <strong className="ink">{contention.totalRequired} engineers</strong> against{' '}
             <strong className="ink">{ledger.contributingCount} contributing</strong>
-            {over > 0 ? <> — over by <strong className="ink">{over}</strong>.</> : '.'} Completed streams are counted
-            here, so this figure can't improve just because work landed.
+            {over > 0 ? <> — over by <strong className="ink">{over}</strong>.</> : '.'} Completed streams count in the
+            sprints they ran in, so this can't improve just because work landed.
           </>
         ) : (
           <>
-            Across the whole release, the streams that carried work reserved{' '}
+            At its busiest ({retro.peakSprint.name}), the streams holding work reserved{' '}
             <strong className="ink">
               {contention.totalRequired} engineer{contention.totalRequired === 1 ? '' : 's'}
             </strong>{' '}
             against <strong className="ink">{ledger.contributingCount} contributing</strong>
-            {headroom > 0 ? <> — <strong className="ink">{headroom}</strong> to spare.</> : ' — fully allocated throughout.'}
+            {headroom > 0 ? <> — <strong className="ink">{headroom}</strong> to spare.</> : ' — fully allocated, never over.'}
           </>
         )}
       </div>

@@ -10,7 +10,8 @@
 // contention — still reads the whole calendar and every stream; nothing here feeds
 // them. Pure and clock-free: `today` is a parameter.
 
-import type { Sprint, WorkItem, WorkStream } from '../types';
+import type { Plan, Sprint, WorkItem, WorkStream } from '../types';
+import { effectiveCodeFreeze, effectiveStreamCodeFreeze } from './derive';
 
 /**
  * Index of the first sprint in view: `keepEnded` sprints before the current one
@@ -56,4 +57,103 @@ export function partitionStreams<W extends Pick<WorkStream, 'id'>>(
     (done && (lastEnd === null || lastEnd < windowStartISO) ? completed : shown).push(ws);
   }
   return { shown, completed };
+}
+
+// ── What a summary covers ───────────────────────────────────────────────────
+// The plan screen's window is a viewing preference: the last N ended sprints. A
+// summary is read by someone who can't change that setting, so its span comes from
+// the work instead — the work in flight (docs/team-timeline.md, Phase 5): from the
+// first sprint holding work of any open stream through the latest deadline among
+// them. Every open stream's whole burn line is in it, and a retrospective over it
+// answers what the old whole-release view did: how is the work we're doing going.
+//
+// What makes a stream count is having open work: it isn't muted (not this team's
+// work), it has items, and one of them isn't done. A stream with no items has
+// nothing to date it by, and the Unassigned bucket isn't a stream.
+
+/** A run of a plan's sprints, inclusive at both ends, and the streams it covers. */
+export interface PlanSpan {
+  /** 'work': the work in flight. 'window': the plan screen's window, used when the
+   *  work-in-flight span would not fit (or there is no work in flight). */
+  kind: 'work' | 'window';
+  startIndex: number;
+  endIndex: number;
+  /** Ids of the streams the span covers. */
+  streamIds: string[];
+}
+
+/** Index of the sprint a date falls in or, between sprints, the one before it;
+ *  -1 before the first. */
+const sprintIndexAt = (sprints: readonly Sprint[], iso: string): number => {
+  let k = -1;
+  sprints.forEach((sp, i) => {
+    if (sp.startISO <= iso) k = i;
+  });
+  return k;
+};
+
+/**
+ * The work in flight, or null when no stream has open work. Always includes the
+ * current sprint, so a summary says where the team is even when every open stream
+ * starts later. Streams covered: the open ones, the ones with no items (they show
+ * on the plan, reserving capacity against nothing), and finished ones whose last
+ * sprint falls inside the span — what was delivered alongside what's in flight.
+ */
+export function workInFlightSpan(plan: Plan, items: readonly WorkItem[], today: string): PlanSpan | null {
+  const { sprints } = plan;
+  if (sprints.length === 0) return null;
+  const indexOf = new Map(sprints.map((sp, i) => [sp.id, i] as const));
+  // The first sprint that hasn't ended; with every sprint over, the last one.
+  const firstOpen = sprints.findIndex((sp) => sp.endISO >= today);
+  const current = firstOpen < 0 ? sprints.length - 1 : firstOpen;
+
+  const streams = plan.workStreams.filter((ws) => !ws.muted);
+  const itemsOf = (wsId: string) => items.filter((i) => i.workStreamId === wsId);
+  const sprintIdxs = (its: readonly WorkItem[]) =>
+    its.flatMap((i) => (i.sprintId != null && indexOf.has(i.sprintId) ? [indexOf.get(i.sprintId)!] : []));
+
+  const open = streams.filter((ws) => itemsOf(ws.id).some((i) => i.status !== 'Complete'));
+  if (open.length === 0) return null;
+
+  let start = current;
+  let end = current;
+  for (const ws of open) {
+    const at = sprintIdxs(itemsOf(ws.id));
+    if (at.length) {
+      start = Math.min(start, ...at);
+      end = Math.max(end, ...at);
+    }
+    // Through its deadline, even where nothing is scheduled yet: the capacity it is
+    // forecast against runs there.
+    end = Math.max(end, sprintIndexAt(sprints, effectiveStreamCodeFreeze(plan, ws)));
+  }
+
+  const streamIds = streams
+    .filter((ws) => {
+      const its = itemsOf(ws.id);
+      if (its.length === 0 || open.includes(ws)) return true;
+      const at = sprintIdxs(its);
+      return at.length > 0 && Math.max(...at) >= start;
+    })
+    .map((ws) => ws.id);
+  return { kind: 'work', startIndex: start, endIndex: end, streamIds };
+}
+
+/** The plan screen's window as a span: the same sprints and streams it shows. */
+export function windowSpan(plan: Plan, items: readonly WorkItem[], today: string, keepEnded: number): PlanSpan {
+  const startIndex = windowStartIndex(plan.sprints, today, keepEnded);
+  const startISO = startIndex > 0 ? plan.sprints[startIndex]?.startISO ?? null : null;
+  const { shown } = partitionStreams(plan.workStreams.filter((ws) => !ws.muted), items, plan.sprints, startISO);
+  return { kind: 'window', startIndex, endIndex: Math.max(0, plan.sprints.length - 1), streamIds: shown.map((ws) => ws.id) };
+}
+
+/** The plan cut to a span's sprints. The plan-wide freeze is pinned to the full
+ *  plan's, because its fallback is the last sprint's end — cutting the calendar
+ *  would otherwise move every deadline that rests on it. */
+export function slicePlan(plan: Plan, span: Pick<PlanSpan, 'startIndex' | 'endIndex'>): Plan {
+  return {
+    ...plan,
+    codeFreezeISO: effectiveCodeFreeze(plan),
+    sprints: plan.sprints.slice(span.startIndex, span.endIndex + 1),
+  };
 }
