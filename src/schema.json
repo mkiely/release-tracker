@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Release Tracker Schema",
   "description": "Machine-readable schema for Release Tracker application data model. Used for building translation adapters to other backend ticketing systems. The major version tracks SCHEMA_VERSION in src/types.ts (guarded by src/schema.test.ts); the wire contract between the app and the sync service lives separately in packages/sync-contract/openapi.yaml.",
-  "version": "36.0.0",
+  "version": "37.0.0",
   "definitions": {
     "Member": {
       "type": "object",
@@ -378,7 +378,7 @@
     },
     "Event": {
       "type": "object",
-      "description": "A milestone or calendar marker within a release (e.g. 'Code freeze', 'GA'). Events are rendered as badges in the sprint row.",
+      "description": "A milestone on a team's calendar (e.g. 'Offsite', 'GA'), always whole days. Rendered as a badge on every sprint row its span overlaps. App-owned: no connector supplies events. Since schema 37 an event is a span with an importance; the v37 migration turned each dated event into a one-day span at normal importance.",
       "properties": {
         "id": {
           "type": "string",
@@ -390,17 +390,27 @@
           "minLength": 1,
           "description": "Event label (e.g. 'Code freeze')"
         },
-        "dateISO": {
+        "startISO": {
           "type": "string",
           "format": "date",
-          "description": "Event date (ISO 8601)"
+          "description": "First day of the event, inclusive (ISO 8601)"
+        },
+        "endISO": {
+          "type": "string",
+          "format": "date",
+          "description": "Last day of the event, inclusive (ISO 8601). Equal to startISO for a one-day event, the default; never before it."
+        },
+        "importance": {
+          "type": "string",
+          "enum": ["low", "normal", "high"],
+          "description": "How much the event matters to the team. Drives the badge's tone only: low recedes, high is solid ink. Build-freeze chips are not events and keep their own amber tone."
         },
         "externalId": {
           "type": ["string", "null"],
           "description": "ID from external ticketing system (Acme, Linear, etc.). Null for locally-created events."
         }
       },
-      "required": ["id", "label", "dateISO", "externalId"],
+      "required": ["id", "label", "startISO", "endISO", "importance", "externalId"],
       "additionalProperties": false
     },
     "Status": {
@@ -921,7 +931,7 @@
   "constants": {
     "SCHEMA_VERSION": {
       "type": "integer",
-      "value": 36,
+      "value": 37,
       "description": "Current schema version for localStorage persistence"
     },
     "DEFAULT_SPRINT_COUNT": {

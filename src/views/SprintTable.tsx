@@ -3,7 +3,7 @@ import type { SprintViewProps, StreamColumn, StatusColumn } from '../hooks/useSp
 import { itemColumnsDep, useFitColumns } from '../hooks/useFitColumns';
 import { useColumnWidths } from '../hooks/useColumnWidths';
 import { usePresentationMode } from '../store/presentationMode';
-import { fmtShort } from '../lib/dates';
+import { fmtSpan } from '../lib/dates';
 import { sumPoints } from '../lib/derive';
 import { EditSprintButton, ReleaseActions, TopBar } from '../components/AppChrome';
 import { SprintMeta } from '../components/SprintMeta';
@@ -243,7 +243,7 @@ export function SprintTable({
             {/* This presenter inlines the sprint's events rather than giving them
                 their own strip — there's room on the identity row. */}
             {evts.map((e) => (
-              <EventBadge key={e.id} date={fmtShort(e.dateISO)} critical={e.critical} onClick={() => onOpenEvent(e.id)}>
+              <EventBadge key={e.id} date={fmtSpan(e.startISO, e.endISO)} critical={e.critical} importance={e.importance} onClick={() => onOpenEvent(e.id)}>
                 {e.label}
               </EventBadge>
             ))}

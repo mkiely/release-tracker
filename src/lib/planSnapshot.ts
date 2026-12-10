@@ -38,7 +38,7 @@ import { sortStreams } from './streamOrder';
 import { between, dOf, fmtShort, todayISO } from './dates';
 import { carryOver, historicContention, readingsIncomplete, scopeChange, sprintInjection, sprintReview } from './sprintHistory';
 import { recordedBurn, scopeChangeReadout } from './historyReadouts';
-import type { Plan, StatusSeg, Roster, WorkItem } from '../types';
+import type { EventImportance, Plan, StatusSeg, Roster, WorkItem } from '../types';
 
 /** Hash-fragment key carrying an encoded snapshot payload (`…/summary.html#s=…`). */
 export const SNAPSHOT_PARAM = 's';
@@ -53,9 +53,10 @@ export const SNAPSHOT_PARAM = 's';
  *  history — the `history` block, per-stream `burn.actual`, and `recorded`/`contributing`
  *  on `wholeRelease.perSprint`; v11 adds the `blocked` tally; v12 is a TEAM's plan
  *  over a span (`span`: the work in flight, or the plan screen's window), and the
- *  `wholeRelease` headline reads the busiest sprint. Older payloads still decode —
+ *  `wholeRelease` headline reads the busiest sprint; v13 adds an event's `endISO` and
+ *  `importance` (its `dateISO` is the span's first day). Older payloads still decode —
  *  the viewer guards the added fields and defaults them. */
-export const SNAPSHOT_VERSION = 12;
+export const SNAPSHOT_VERSION = 13;
 
 /** One recorded reading on a stream's burn line: [x, remaining, scope, hollow]. `x` is
  *  the fractional sprint position (freezeSprintX's axis); hollow is 1 for a late or
@@ -88,7 +89,9 @@ export interface SnapshotSprint {
    *  the viewer so the reduction isn't inferred from the abbreviated day count. */
   capacityPct: number;
   itemCount: number;
-  events: { label: string; dateISO: string; critical: boolean }[];
+  /** `dateISO` is the first day; `endISO` and `importance` are absent before v13,
+   *  which read as a one-day event at normal importance. */
+  events: { label: string; dateISO: string; endISO?: string; importance?: EventImportance; critical: boolean }[];
 }
 
 /** One work stream's precomputed row in a snapshot. Carries status *counts*, never
@@ -424,7 +427,13 @@ export function buildSnapshot(
       daysOff: sp.daysOff,
       capacityPct: Math.round(capPct(team, sp, sp.daysOff) * 100),
       itemCount: spItems.length,
-      events: sprintEventChips(release, sp).map((e) => ({ label: e.label, dateISO: e.dateISO, critical: !!e.critical })),
+      events: sprintEventChips(release, sp).map((e) => ({
+        label: e.label,
+        dateISO: e.startISO,
+        endISO: e.endISO,
+        importance: e.importance ?? 'normal',
+        critical: !!e.critical,
+      })),
     };
   });
 

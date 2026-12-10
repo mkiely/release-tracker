@@ -16,7 +16,7 @@ export type AttrValue = string | number | boolean | null;
 export const WORKDAYS = 10;
 export const SPRINT_LEN_DAYS = 14;
 export const DEFAULT_SPRINT_COUNT = 8;
-export const SCHEMA_VERSION = 36;
+export const SCHEMA_VERSION = 37;
 
 /** Sync-time snapshot of a connector's vocabulary: its item-type catalog, its
  *  status vocabulary (native workflow states mapped to canonical categories),
@@ -169,12 +169,19 @@ export interface WorkStream {
   codeFreezeISO?: string | null;
 }
 
-/** A dated milestone on the release calendar (e.g. code freeze). Rendered on the
- *  sprint row whose date range contains `dateISO`. */
+/** How much an event matters to the team. Drives the chip's tone only; nothing
+ *  derives from it. `normal` is the default and the plain chip. */
+export type EventImportance = 'low' | 'normal' | 'high';
+
+/** A milestone on the team's calendar. Always whole days: `startISO` and `endISO`
+ *  are inclusive, and equal for a one-day event (the default). Rendered on every
+ *  sprint row the span overlaps. App-owned: no connector supplies events. */
 export interface ReleaseEvent {
   id: string;
   label: string;
-  dateISO: string;
+  startISO: string;
+  endISO: string;
+  importance: EventImportance;
   externalId: string | null;
 }
 

@@ -231,12 +231,19 @@ describe('createEvent', () => {
   it('appends the event to the named release', () => {
     const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
     const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
-    A().createEvent(r.id, { label: 'Code freeze', dateISO: '2026-05-01' });
-    expect(selPlans(getState())[0].events).toMatchObject([{ label: 'Code freeze', dateISO: '2026-05-01' }]);
+    A().createEvent(r.id, { label: 'Code freeze', startISO: '2026-05-01', endISO: '2026-05-01', importance: 'high' });
+    expect(selPlans(getState())[0].events).toMatchObject([{ label: 'Code freeze', startISO: '2026-05-01', endISO: '2026-05-01', importance: 'high' }]);
+  });
+
+  it('collapses a span that ends before it starts to its first day', () => {
+    const t = A().createTeam({ name: 'T', velocity: 20, members: [] });
+    const r = givenPlan({ name: 'Orion', startISO: '2026-04-13', teamId: t.id });
+    A().createEvent(r.id, { label: 'Offsite', startISO: '2026-05-04', endISO: '2026-05-01', importance: 'normal' });
+    expect(selPlans(getState())[0].events).toMatchObject([{ startISO: '2026-05-04', endISO: '2026-05-04' }]);
   });
 
   it('no-ops silently for an unknown release id', () => {
-    expect(() => A().createEvent('nope', { label: 'X', dateISO: '2026-05-01' })).not.toThrow();
+    expect(() => A().createEvent('nope', { label: 'X', startISO: '2026-05-01', endISO: '2026-05-01', importance: 'normal' })).not.toThrow();
     expect(selPlans(getState())).toHaveLength(0);
   });
 });

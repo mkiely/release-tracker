@@ -22,8 +22,8 @@ const connectorPlan = (overrides: Partial<Plan> = {}): Plan =>
     connector: { type: 'acme', config: { project: 'ATL', board: '42' } },
     workStreams: [aStream({ id: 'ws1', name: 'Payments', externalId: 'EPIC-1', engineersRequired: 2 })],
     events: [
-      anEvent({ id: 'ev1', label: 'Code freeze', dateISO: '2026-05-01', externalId: 'X-EV-1' }),
-      anEvent({ id: 'ev2', label: 'GA', dateISO: '2026-05-20' }),
+      anEvent({ id: 'ev1', label: 'Code freeze', startISO: '2026-05-01', endISO: '2026-05-01', externalId: 'X-EV-1' }),
+      anEvent({ id: 'ev2', label: 'GA', startISO: '2026-05-20', endISO: '2026-05-22', importance: 'high' }),
     ],
     sprints: [
       aSprint({ id: 'sp1', name: 'Sprint 1', startISO: '2026-04-13', endISO: '2026-04-26', daysOff: 3, externalId: 'JIRA-S1' }),
@@ -113,6 +113,19 @@ describe('encode/decode round-trip', () => {
     ]);
   });
 
+  it('carries an event span and its importance', async () => {
+    const payload = buildSharePayload(connectorPlan(), NOW)!;
+    const decoded = await decodeSharePayload(await encodeSharePayload(payload));
+    expect(decoded?.events.find((e) => e.label === 'GA')).toMatchObject({ startISO: '2026-05-20', endISO: '2026-05-22', importance: 'high' });
+  });
+
+  it('reads a v4 link\'s one-day events as one-day spans at normal importance', async () => {
+    const payload = buildSharePayload(connectorPlan(), NOW)!;
+    const v4 = { ...payload, v: 4, events: [{ label: 'GA', dateISO: '2026-05-20', externalId: null }] };
+    const decoded = await decodeSharePayload(await encodeJson(v4));
+    expect(decoded?.events).toEqual([{ label: 'GA', startISO: '2026-05-20', endISO: '2026-05-20', importance: 'normal', externalId: null }]);
+  });
+
   it('returns null for malformed input', async () => {
     // Valid base64url but not a deflate stream, then invalid base64url, then empty.
     await expect(decodeSharePayload('bm90LWEtc2hhcmU')).resolves.toBeNull();
@@ -151,7 +164,9 @@ describe('buildShareUrl', () => {
     const many = Array.from({ length: 4000 }, (_, i) => ({
       id: `ev${i}`,
       label: `Milestone ${i} ${((i * 2654435761) % 2 ** 32).toString(36)}`,
-      dateISO: `2026-05-${String((i % 28) + 1).padStart(2, '0')}`,
+      startISO: `2026-05-${String((i % 28) + 1).padStart(2, '0')}`,
+      endISO: `2026-05-${String((i % 28) + 1).padStart(2, '0')}`,
+      importance: 'normal' as const,
       externalId: `EXT-${((i * 40503) % 2 ** 16).toString(36)}-${i}`,
     }));
     const result = await buildShareUrl(connectorPlan({ events: many }), 'https://app.example.com', NOW);
@@ -163,7 +178,7 @@ describe('buildShareUrl', () => {
   });
 });
 
-describe('a team share (v4)', () => {
+describe('a team share (v5)', () => {
   it("carries the team's external id, and only what is still ahead", () => {
     // Today is in Sprint 2: Sprint 1 and the event dated in it stay behind.
     const payload = buildSharePayload(withRoster(), '2026-04-28')!;
@@ -172,6 +187,12 @@ describe('a team share (v4)', () => {
     expect(payload.events.map((e) => e.label)).toEqual(['Code freeze', 'GA']);
     expect(buildSharePayload(withRoster(), '2026-05-12')!.events.map((e) => e.label)).toEqual(['GA']);
     expect('startISO' in payload).toBe(false);
+  });
+
+  it('carries a span that began behind the current sprint but runs into it', () => {
+    const plan = withRoster();
+    plan.events = [anEvent({ label: 'Offsite', startISO: '2026-04-24', endISO: '2026-04-28' })];
+    expect(buildSharePayload(plan, '2026-04-28')!.events.map((e) => e.label)).toEqual(['Offsite']);
   });
 
   it('still opens a v3 link, which carried a start date and no team id', async () => {

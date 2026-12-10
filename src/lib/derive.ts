@@ -4,7 +4,7 @@
 // dates read from the clock unless passed in. That's what makes the planning
 // maths testable, and it's why `today` is a parameter throughout.
 
-import { STATUSES, type PlanningState, type Plan, type Sprint, type StatusSeg, type Roster, type WorkItem, type WorkStream } from '../types';
+import { STATUSES, type PlanningState, type EventImportance, type Plan, type Sprint, type StatusSeg, type Roster, type WorkItem, type WorkStream } from '../types';
 import { between, dOf, fmtShort, todayISO, workdaysInRange } from './dates';
 
 /** Full capacity in person-days: contributing members × the sprint's actual business days. */
@@ -41,11 +41,13 @@ export const plannedVel = (team: Roster | undefined, sprint: Sprint): number =>
 export const activeSprint = (release: Plan): Sprint | null =>
   release.sprints.find((s) => between(todayISO(), s.startISO, s.endISO)) || null;
 
-/** Release events that fall inside a sprint's range, sorted ascending. */
+/** Events whose span overlaps a sprint's range, sorted by start. A span that
+ *  crosses a sprint boundary shows on every sprint it touches, so a reader of any
+ *  one row still sees that the days are taken. */
 export const eventsIn = (release: Plan, sp: Sprint) =>
   release.events
-    .filter((e) => between(e.dateISO, sp.startISO, sp.endISO))
-    .sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
+    .filter((e) => e.startISO <= sp.endISO && e.endISO >= sp.startISO)
+    .sort((a, b) => (a.startISO < b.startISO ? -1 : 1));
 
 /** Calendar chip shown on a sprint row/header — either a stored ReleaseEvent or the
  *  app-derived code-freeze marker (see CODE_FREEZE_CHIP_ID). `critical` drives the
@@ -55,7 +57,12 @@ export const eventsIn = (release: Plan, sp: Sprint) =>
 export interface EventChip {
   id: string;
   label: string;
-  dateISO: string;
+  /** Inclusive whole-day span; equal for a one-day event and for every freeze. */
+  startISO: string;
+  endISO: string;
+  /** A real event's importance (its tone). Freeze chips leave it unset and use
+   *  `critical`, so a deadline never reads as just another important event. */
+  importance?: EventImportance;
   critical?: boolean;
 }
 
@@ -90,16 +97,17 @@ const freezeChips = (plan: Plan, sp: Sprint): EventChip[] =>
   freezeGroups(streamDeadlines(plan))
     .filter((g) => between(g.dateISO, sp.startISO, sp.endISO))
     .map((g) => {
-      if (g.build !== null) return { id: `${BUILD_FREEZE_CHIP_PREFIX}${g.build}`, label: `${g.build} freeze`, dateISO: g.dateISO, critical: true };
+      const day = { startISO: g.dateISO, endISO: g.dateISO, critical: true };
+      if (g.build !== null) return { id: `${BUILD_FREEZE_CHIP_PREFIX}${g.build}`, label: `${g.build} freeze`, ...day };
       const [only] = g.streams;
       return g.streams.length === 1
-        ? { id: `${STREAM_FREEZE_CHIP_PREFIX}${only.id}`, label: `${only.name} freeze`, dateISO: g.dateISO, critical: true }
-        : { id: `${OWN_FREEZE_CHIP_PREFIX}${g.dateISO}`, label: `${g.streams.length} streams' freeze`, dateISO: g.dateISO, critical: true };
+        ? { id: `${STREAM_FREEZE_CHIP_PREFIX}${only.id}`, label: `${only.name} freeze`, ...day }
+        : { id: `${OWN_FREEZE_CHIP_PREFIX}${g.dateISO}`, label: `${g.streams.length} streams' freeze`, ...day };
     });
 
 /** eventsIn, plus the synthesized freeze chips landing in this sprint (freezeChips). */
 export const sprintEventChips = (plan: Plan, sp: Sprint): EventChip[] =>
-  [...eventsIn(plan, sp), ...freezeChips(plan, sp)].sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
+  [...eventsIn(plan, sp), ...freezeChips(plan, sp)].sort((a, b) => (a.startISO < b.startISO ? -1 : 1));
 
 /** The code-freeze chip for one work stream in a sprint: its own deadline (override
  *  or build, see streamDeadline), when that falls inside this sprint. Drives the
@@ -109,7 +117,7 @@ export const sprintEventChips = (plan: Plan, sp: Sprint): EventChip[] =>
 export const streamCodeFreezeChip = (plan: Plan, sp: Sprint, ws: WorkStream | null): EventChip | null => {
   const d = ws && streamDeadline(plan, ws);
   if (!d || !between(d.dateISO, sp.startISO, sp.endISO)) return null;
-  return { id: CODE_FREEZE_CHIP_ID, label: d.build ? `${d.build} freeze` : 'Code freeze', dateISO: d.dateISO, critical: true };
+  return { id: CODE_FREEZE_CHIP_ID, label: d.build ? `${d.build} freeze` : 'Code freeze', startISO: d.dateISO, endISO: d.dateISO, critical: true };
 };
 
 /** Per-status counts (non-zero only) for the segmented status bar. */

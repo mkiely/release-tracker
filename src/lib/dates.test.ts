@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, between, buildSprints, dOf, fmtDateTime, fmtDateValue, fmtShort, isoOf } from './dates';
+import { addDays, between, buildSprints, dOf, fmtDateTime, fmtDateValue, fmtShort, fmtSpan, isoOf } from './dates';
 
 describe('isoOf / dOf', () => {
   it('round-trips a date without timezone drift', () => {
@@ -143,5 +143,14 @@ describe('buildSprints', () => {
   it('sets externalId to null for all sprints', () => {
     const sprints = buildSprints('2026-04-13', {}, 3);
     expect(sprints.every((s) => s.externalId === null)).toBe(true);
+  });
+});
+
+describe('fmtSpan', () => {
+  it('reads one day as a date, a same-month span compactly, and a cross-month span in full', () => {
+    expect(fmtSpan('2026-04-13', '2026-04-13')).toBe('Apr 13');
+    expect(fmtSpan('2026-04-13', '2026-04-17')).toBe('Apr 13–17');
+    expect(fmtSpan('2026-04-28', '2026-05-02')).toBe('Apr 28 – May 2');
+    expect(fmtSpan('2026-12-30', '2027-01-02')).toBe('Dec 30 – Jan 2');
   });
 });

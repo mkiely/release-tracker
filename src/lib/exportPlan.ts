@@ -10,7 +10,7 @@
 // Sheets honours when pasting from the clipboard.
 
 import type { AppState, WorkItem } from '../types';
-import { fmtShort, todayISO } from './dates';
+import { fmtShort, fmtSpan, todayISO } from './dates';
 import { planById } from './plan';
 import {
   effectiveStreamCodeFreeze,
@@ -128,7 +128,7 @@ export function planToTSV(
     serializeRow(['', ...sprints.map((s) => cell(s.name))]),
     serializeRow(['Dates', ...sprints.map((s) => `${fmtShort(s.startISO)} – ${fmtShort(s.endISO)}`)]),
     serializeRow(['Days off', ...sprints.map((s) => String(s.daysOff))]),
-    serializeRow(['Events', ...sprints.map((s) => cell(eventsIn(release, s).map((e) => `${e.label} (${fmtShort(e.dateISO)})`).join('; ')))]),
+    serializeRow(['Events', ...sprints.map((s) => cell(eventsIn(release, s).map((e) => `${e.label} (${fmtSpan(e.startISO, e.endISO)})`).join('; ')))]),
     serializeRow(['Capacity', ...sprints.map((s) => String(sprintVel(team, s, s.daysOff)))]),
     serializeRow(['Planned', ...sprints.map((s) => String(sumPoints(countedItems.filter((i) => i.sprintId === s.id))))]),
   ];

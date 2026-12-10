@@ -1048,3 +1048,21 @@ describe('migrate v35 → v36 (no plan-wide code freeze)', () => {
     expect(next.teams[0].workStreams.filter((ws) => ws.codeFreezeISO != null).map((ws) => ws.id)).toEqual(['own']);
   });
 });
+
+describe('migrate v36 → v37 (event spans and importance)', () => {
+  // Every stored event was one day: it becomes a one-day span at normal importance,
+  // so it shows exactly where it did.
+  it('turns each dated event into a one-day span at normal importance', () => {
+    const st = aState({});
+    const v36 = {
+      ...st,
+      version: 36,
+      teams: [{ ...st.teams[0], events: [{ id: 'ev1', label: 'GA', dateISO: '2026-05-01', externalId: 'X-1' }] }],
+    } as unknown as PersistedState;
+    const next = runMigrate(v36)!;
+    expect(next.version).toBe(SCHEMA_VERSION);
+    expect(next.teams[0].events).toEqual([
+      { id: 'ev1', label: 'GA', startISO: '2026-05-01', endISO: '2026-05-01', importance: 'normal', externalId: 'X-1' },
+    ]);
+  });
+});

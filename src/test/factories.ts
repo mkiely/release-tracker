@@ -134,7 +134,9 @@ export function anEvent(over: Partial<ReleaseEvent> = {}): ReleaseEvent {
   return {
     id: nextId('ev'),
     label: 'Milestone',
-    dateISO: '2026-04-24',
+    startISO: '2026-04-24',
+    endISO: '2026-04-24',
+    importance: 'normal',
     externalId: null,
     ...over,
   };

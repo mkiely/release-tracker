@@ -4,7 +4,7 @@ import { itemColumnsDep, useFitColumns } from '../hooks/useFitColumns';
 import { useColumnWidths } from '../hooks/useColumnWidths';
 import { usePresentationMode } from '../store/presentationMode';
 import type { Sprint, WorkItem } from '../types';
-import { fmtShort } from '../lib/dates';
+import { fmtShort, fmtSpan } from '../lib/dates';
 import { streamCodeFreezeChip, sumPoints } from '../lib/derive';
 import { WorkStreamChrome } from '../components/WorkStreamChrome';
 import { EmptyState } from '../components/EmptyState';
@@ -63,7 +63,7 @@ function SprintSection({
       extra={
         freezeChip && (
           <div style={{ marginTop: 4 }}>
-            <EventBadge date={fmtShort(freezeChip.dateISO)} critical>
+            <EventBadge date={fmtSpan(freezeChip.startISO, freezeChip.endISO)} critical>
               {freezeChip.label}
             </EventBadge>
           </div>
