@@ -1,4 +1,4 @@
-// The demo releases' invented past: opening/closing readings for the sprints that
+// The demo team's invented past: opening/closing readings for the sprints that
 // have already elapsed by the time the seed is generated.
 //
 // Real data never gets this. A reading is only ever taken by observation
@@ -20,7 +20,7 @@
 // screens exist to show: work that slipped from sprint to sprint, and work pulled
 // in after a sprint was planned.
 
-import type { LegacyWorkItem, Plan, Sprint, Status, Roster } from '../types';
+import type { Plan, Sprint, Status, Roster, WorkItem } from '../types';
 import { buildSprintReading } from './sprintReadings';
 
 export interface SeedStory {
@@ -43,21 +43,21 @@ type Phase = 'opening' | 'closing';
  *  opening of the one underway (its closing is left for the live stamp, which
  *  reads it from the real current state on first load). */
 export function seedSprintHistory(
-  release: Plan,
+  plan: Plan,
   team: Roster | undefined,
-  items: LegacyWorkItem[],
+  items: WorkItem[],
   today: string,
   story: SeedStory = {},
 ): Sprint[] {
-  const ownItems = items.filter((i) => i.releaseId === release.id);
-  const position = new Map(release.sprints.map((sp, idx) => [sp.id, idx]));
+  const ownItems = items.filter((i) => i.teamId === plan.id);
+  const position = new Map(plan.sprints.map((sp, idx) => [sp.id, idx]));
   const added = new Set(story.addedMidSprint ?? []);
 
   /** The items as the story says they stood at `phase` of sprint `k`. */
-  const viewAt = (k: number, phase: Phase): LegacyWorkItem[] => {
-    const sp = release.sprints[k];
+  const viewAt = (k: number, phase: Phase): WorkItem[] => {
+    const sp = plan.sprints[k];
     const day = phase === 'opening' ? sp.startISO : sp.endISO;
-    return ownItems.flatMap((i): LegacyWorkItem[] => {
+    return ownItems.flatMap((i): WorkItem[] => {
       if (i.createdISO && i.createdISO.slice(0, 10) > day) return [];
       const home = i.sprintId ? position.get(i.sprintId) : undefined;
       // Slipped: while it sat in an earlier sprint it was there, and unfinished.
@@ -74,17 +74,17 @@ export function seedSprintHistory(
     });
   };
 
-  /** The release as its streams stood at sprint `k`: a stream not yet declared complete
+  /** The plan as its streams stood at sprint `k`: a stream not yet declared complete
    *  reads 'open' (declaration happens at an opening, so both readings of `k` agree). */
   const asOf = (k: number): Plan => ({
-    ...release,
-    workStreams: release.workStreams.map((ws) => {
+    ...plan,
+    workStreams: plan.workStreams.map((ws) => {
       const at = story.declaredComplete?.[ws.name];
       return at !== undefined && k < at ? { ...ws, planningState: 'open' as const } : ws;
     }),
   });
 
-  return release.sprints.map((sp, k) => {
+  return plan.sprints.map((sp, k) => {
     if (sp.startISO > today) return sp;
     const then = asOf(k);
     const opening = buildSprintReading(then, team, sp, viewAt(k, 'opening'), sp.startISO);

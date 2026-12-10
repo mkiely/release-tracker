@@ -1,8 +1,7 @@
 import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
-import { seed } from './seed';
+import { DEMO_ACTIVE_SPRINT, DEMO_TEAM_ID, seed } from './seed';
 import { todayISO } from './dates';
-import { EDGE_TEAM_ID } from './seedEdgeCases';
 import type { AppState, Plan } from '../types';
 
 const releaseOf = (s: AppState, id: string): Plan => selPlans(s).find((r) => r.id === id)!;
@@ -13,42 +12,41 @@ describe('seeded sprint history', () => {
   const s = seed();
   const today = todayISO();
 
-  it.each(['team_core', 'team_integrations'])('%s: elapsed sprints carry both readings, dated to their own ends', (id) => {
-    for (const sp of releaseOf(s, id).sprints.filter((x) => x.endISO < today)) {
+  it('elapsed sprints carry both readings, dated to their own ends', () => {
+    const ended = releaseOf(s, DEMO_TEAM_ID).sprints.filter((x) => x.endISO < today);
+    expect(ended).toHaveLength(DEMO_ACTIVE_SPRINT);
+    for (const sp of ended) {
       expect(sp.opening?.dateISO).toBe(sp.startISO);
       expect(sp.closing?.dateISO).toBe(sp.endISO);
     }
   });
 
-  it.each(['team_core', 'team_integrations'])('%s: the sprint underway has its opening, and leaves its closing to the live stamp', (id) => {
-    const active = releaseOf(s, id).sprints.find((x) => x.startISO <= today && today <= x.endISO)!;
+  it('the sprint underway has its opening, and leaves its closing to the live stamp', () => {
+    const active = releaseOf(s, DEMO_TEAM_ID).sprints.find((x) => x.startISO <= today && today <= x.endISO)!;
     expect(active.opening?.dateISO).toBe(active.startISO);
     expect(active.closing).toBeNull();
   });
 
-  it('leaves future sprints, and the whole edge-case release, unobserved', () => {
-    for (const r of selPlans(s)) {
-      const unread = r.id === EDGE_TEAM_ID ? r.sprints : r.sprints.filter((x) => x.startISO > today);
-      for (const sp of unread) expect(sp).toMatchObject({ opening: null, closing: null });
-    }
+  it('leaves future sprints unobserved', () => {
+    for (const sp of releaseOf(s, DEMO_TEAM_ID).sprints.filter((x) => x.startISO > today)) expect(sp).toMatchObject({ opening: null, closing: null });
   });
 
-  it('Nexus: the rate-limiting item slipped through two sprints, unfinished at each close', () => {
-    const nexus = releaseOf(s, 'team_integrations');
+  it('the rate-limiting item slipped through two sprints, unfinished at each close', () => {
+    const plan = releaseOf(s, DEMO_TEAM_ID);
     const id = idOf(s, 'Per-tenant rate limiting on the edge');
-    for (const k of [3, 4]) {
-      expect(ids(nexus.sprints[k].opening)).toContain(id);
-      expect(nexus.sprints[k].closing!.items.find((i) => i.id === id)?.status).toBe('In Progress');
+    for (const k of [4, 5]) {
+      expect(ids(plan.sprints[k].opening)).toContain(id);
+      expect(plan.sprints[k].closing!.items.find((i) => i.id === id)?.status).toBe('In Progress');
     }
     // ...and arrived in the active sprint already under way.
-    expect(nexus.sprints[5].opening!.items.find((i) => i.id === id)?.status).toBe('In Progress');
+    expect(plan.sprints[DEMO_ACTIVE_SPRINT].opening!.items.find((i) => i.id === id)?.status).toBe('In Progress');
   });
 
-  it('Orion: the cookie plan was pulled into its sprint after planning', () => {
-    const orion = releaseOf(s, 'team_core');
+  it('the cookie plan was pulled into its sprint after planning', () => {
+    const plan = releaseOf(s, DEMO_TEAM_ID);
     const id = idOf(s, 'Define third-party cookie deprecation plan');
-    expect(ids(orion.sprints[2].opening)).not.toContain(id);
-    expect(ids(orion.sprints[2].closing)).toContain(id);
+    expect(ids(plan.sprints[5].opening)).not.toContain(id);
+    expect(ids(plan.sprints[5].closing)).toContain(id);
   });
 
   it('never reads an item before it was created', () => {
@@ -63,13 +61,11 @@ describe('seeded sprint history', () => {
   });
 
   it('scope never shrinks across the seeded past — the seed adds work, it never removes it', () => {
-    for (const id of ['team_core', 'team_integrations']) {
-      const totals = releaseOf(s, id)
-        .sprints.flatMap((sp) => [sp.opening, sp.closing])
-        .filter((r) => r !== null)
-        .map((r) => r!.streams.reduce((a, x) => a + x.scopePts, 0));
-      expect(totals).toEqual([...totals].sort((a, b) => a - b));
-    }
+    const totals = releaseOf(s, DEMO_TEAM_ID)
+      .sprints.flatMap((sp) => [sp.opening, sp.closing])
+      .filter((r) => r !== null)
+      .map((r) => r!.streams.reduce((a, x) => a + x.scopePts, 0));
+    expect(totals).toEqual([...totals].sort((a, b) => a - b));
   });
 
   it('dates seeded Blocked items from the seeded readings, like the migration does', () => {
@@ -77,7 +73,7 @@ describe('seeded sprint history', () => {
     // sprint underway: its opening saw it Not Started, so no reading has seen it
     // blocked yet and the live stamp dates it on load — the honest lower bound.
     const endOf = new Map(selPlans(s).flatMap((r) => r.sprints.map((sp) => [sp.id, sp.endISO] as const)));
-    const blocked = s.items.filter((i) => i.status === 'Blocked' && i.teamId !== EDGE_TEAM_ID);
+    const blocked = s.items.filter((i) => i.status === 'Blocked');
     const elapsed = blocked.filter((i) => i.sprintId && endOf.get(i.sprintId)! < today);
     expect(elapsed.length).toBeGreaterThan(0);
     for (const i of elapsed) expect(i.blockedSinceISO, i.key).toBe(endOf.get(i.sprintId!));

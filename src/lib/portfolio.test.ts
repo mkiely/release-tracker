@@ -1,8 +1,9 @@
 import { selPlans } from '../store/selectors';
 import { describe, expect, it } from 'vitest';
 import { portfolio, planDigest } from './portfolio';
-import { seed } from './seed';
-import { todayISO } from './dates';
+import { DEMO_TEAM_ID, seed } from './seed';
+import { addDays, todayISO } from './dates';
+import { planOf } from './plan';
 import { stampSprints } from '../store/migrate';
 import { aPlan, aSprint, aState, aStream, aTeam, aTeamOf, anItem } from '../test/factories';
 
@@ -14,24 +15,34 @@ describe('planDigest — agrees with the plan screens', () => {
     return planDigest(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === id), today);
   };
 
-  it('Nexus: the figures the History, Whole plan and Capacity tabs show', () => {
-    const d = digestOf('team_integrations');
-    expect(d.grownPts).toBe(8);
+  it('the figures the History, Whole plan and Capacity tabs show', () => {
+    const d = digestOf(DEMO_TEAM_ID);
+    expect(d.grownPts).toBe(18);
     expect(d.everDeclared).toBe(true);
     expect(d.chronic).toBe(1);
-    expect(d.overbooked).toEqual({ sprints: 6, judged: 8, recorded: 6 });
+    expect(d.overbooked).toEqual({ sprints: 3, judged: 12, recorded: 7 });
     expect(d.overbookedNow).toBe(true);
-    expect(d.streams.find((x) => x.name === 'Data Ingestion')!.verdict).toBe('at-risk');
-    expect(d.attention).toEqual(expect.arrayContaining(['at-risk', 'overbooked', 'chronic-carry-over', 'grew']));
-    expect(d.activeSprint).toBe('Load Testing & Hardening');
+    expect(d.blocked).toEqual({ items: 2, long: 1 });
+    expect(d.streams.filter((x) => x.verdict === 'at-risk').map((x) => x.name)).toEqual(['Checkout API', 'Mobile SDK']);
+    expect(d.streams.map((x) => x.name)).not.toContain('Legacy Roll-up'); // muted
+    expect(d.attention).toEqual(expect.arrayContaining(['at-risk', 'missed-target', 'overbooked', 'chronic-carry-over', 'long-blocked', 'grew']));
+    expect(d.activeSprint).toBe('Sprint 7');
     expect(d.finished).toBe(false);
   });
 
+  it('reads the same on any day of the week, because the seed snaps to Monday', () => {
+    const on = (day: string) => {
+      const st = stampSprints(seed(day), day);
+      const d = planDigest(planOf(st.teams[0], day, st.builds), st.teams[0], st.items, day);
+      return { ...d, endISO: null, freezeISO: null };
+    };
+    const monday = on('2027-03-01');
+    for (let k = 1; k < 7; k++) expect(on(addDays('2027-03-01', k))).toEqual(monday);
+  });
+
   it('commitment: last observed sprint and a points-weighted mean', () => {
-    const d = digestOf('team_integrations');
-    expect(d.commitment).toMatchObject({ lastSprint: 'Integration & Testing', lastPct: 87, observed: 5 });
-    // (39 + 50 + 46 + 39 + 34) kept of (39 + 50 + 46 + 44 + 39) committed.
-    expect(d.commitment.meanPct).toBe(Math.round((208 / 218) * 100));
+    const d = digestOf(DEMO_TEAM_ID);
+    expect(d.commitment).toEqual({ lastSprint: 'Sprint 6', lastPct: 74, meanPct: 89, observed: 6 });
   });
 
   it('a plan nothing observed says so with nulls, not zeros', () => {

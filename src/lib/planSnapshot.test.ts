@@ -645,13 +645,15 @@ describe('history (v10)', () => {
     expect(snap.history!.reviews).toEqual([expect.any(Array), null]);
   });
 
-  it('keeps the seeded demos well inside the URL budget with their history', async () => {
-    // The budget the plan set before the payload shape was fixed: history must not push
-    // a real release anywhere near the cap. Half of it leaves room for bigger releases.
+  it('keeps the seeded demo well inside the URL budget with its history', async () => {
+    // History must not push a plan anywhere near the cap. The budget was half the cap
+    // when the demos were ordinary plans; the one demo now carries a stream for every
+    // case (twelve, against a typical six), so it is held to three quarters instead —
+    // still a quarter of the cap spare.
     const s = stampSprints(seed());
     for (const r of selPlans(s)) {
       const res = await buildSnapshotUrl(r, s.teams.find((t) => t.id === r.id), s.items.filter((i) => i.teamId === r.id), 'https://x.example', { keepEnded: 2 });
-      expect(res.ok && res.url.length < MAX_URL_LENGTH / 2, `${r.name}: ${res.ok ? res.url.length : 'too long'}`).toBe(true);
+      expect(res.ok && res.url.length < (MAX_URL_LENGTH * 3) / 4, `${r.name}: ${res.ok ? res.url.length : 'too long'}`).toBe(true);
     }
   });
 });
